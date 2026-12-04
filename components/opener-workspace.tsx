@@ -192,7 +192,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
     } catch (caught) {
       if (researchAbortRef.current !== controller || receivedOpener) return
       if (controller.signal.aborted) setError("Research stopped. Nothing was generated.")
-      else setError(caught instanceof Error ? caught.message : "Research failed unexpectedly.")
+      else setError(requestErrorMessage(caught, "Research"))
       setPhase("idle")
       setSourcesOpen(false)
     } finally {
@@ -255,7 +255,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
       setInstruction("")
     } catch (caught) {
       if (!controller.signal.aborted && abortRef.current === controller) {
-        setError(caught instanceof Error ? caught.message : "Refinement failed.")
+        setError(requestErrorMessage(caught, "Refinement", " Your opener is still here."))
       }
     } finally {
       if (abortRef.current === controller) {
@@ -526,6 +526,13 @@ function ResearchActivity({ activity, supplementary = false }: { activity: Stage
       <small>{labels[item.state]}</small>
     </li>)}</ul>
   </details>
+}
+
+function requestErrorMessage(error: unknown, action: string, recovery = "") {
+  if (error instanceof TypeError || error instanceof SyntaxError) {
+    return `${action} could not get a complete response. Try again.${recovery}`
+  }
+  return error instanceof Error ? error.message : `${action} failed. Try again.${recovery}`
 }
 
 function ContactEvidence({ contact, pending }: { contact: ContactDiscovery | null; pending: boolean }) {
