@@ -147,7 +147,7 @@ export async function POST(request: NextRequest) {
           send({ type: "contact", contact: publicContact })
         }
         const sharedEvidence = Promise.withResolvers<EvidencePage[]>()
-        const contactTask = withUsage(workflow, "founder", () => withContactBudget(demo && parsed.data.prioritizeFounderEmail ? 2 : parsed.data.contactBudgetInr, () => discoverRecipient({
+        const contactTask = withUsage(workflow, "founder", () => withContactBudget(demo && parsed.data.prioritizeFounderEmail ? 3 : parsed.data.contactBudgetInr, () => discoverRecipient({
           homepage: extraction.homepage,
           contactLinks: extraction.contactLinks,
           company,

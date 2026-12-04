@@ -32,8 +32,9 @@ async function checkAndPersist(email: string, key: string, workflow: string, sig
     await settle({ status: "failed", credits: 0, estimate: 0, billingBasis: "rejected" })
     signal.throwIfAborted()
   }
+  let release: (() => Promise<void>) | undefined
   if (publicDemo) {
-    try { await reservePublicHunterCredits(charged) }
+    try { release = await reservePublicHunterCredits(charged) }
     catch (error) {
       await settle({ status: "failed", credits: 0, estimate: 0, billingBasis: "rejected" })
       throw error
@@ -67,14 +68,20 @@ async function checkAndPersist(email: string, key: string, workflow: string, sig
   const catchAll = typeof data.accept_all === "boolean" ? data.accept_all : providerStatus === "accept_all" ? true : null
   const status: MailboxStatus = providerStatus === "invalid" || providerStatus === "disposable" || data.disposable === true ? "invalid"
     : catchAll ? "catch_all" : providerStatus === "valid" && data.smtp_check === true && data.block === false && catchAll === false ? "valid" : "unknown"
-  const credits = ["valid", "invalid", "accept_all"].includes(providerStatus) ? charged : 0
+  const creditHeader = response.headers.get("x-credits-used")
+  const creditUnit = response.headers.get("x-credits-unit")
+  const rawCredits = creditHeader?.trim() ? Number(creditHeader) : NaN
+  const converted = creditUnit === "verification" ? rawCredits * charged : creditUnit === "credit" ? rawCredits : NaN
+  const reported = Number.isFinite(converted) && converted >= 0 && converted <= charged
+  const credits = reported ? converted : ["valid", "invalid", "accept_all"].includes(providerStatus) ? charged : 0
+  if (reported && credits === 0) await release?.().catch(() => undefined)
   const timestamp = now()
   const verdict: MailboxVerdict = {
     provider: "hunter", status, providerStatus, catchAll,
     checkedAt: new Date(timestamp).toISOString(),
     expiresAt: new Date(timestamp + (status === "unknown" ? 1 : 30) * 86_400_000).toISOString(),
   }
-  await settle({ ...http, credits, estimate: credits * rate, billingBasis: "tariff_estimate" })
+  await settle({ ...http, credits, estimate: credits * rate, billingBasis: reported ? "reported_credits" : "tariff_estimate" })
   const pool = database()
   if (!pool) localVerdicts.set(email, verdict)
   else await pool.query(`insert into opener.mailbox_verdicts

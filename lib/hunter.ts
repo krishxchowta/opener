@@ -134,4 +134,14 @@ export async function reservePublicHunterCredits(credits: number) {
     return true
   })
   if (!reserved) throw new BudgetError("The public demo has reached its 10-credit Hunter allowance.")
+  let released = false
+  return async () => {
+    if (released) return
+    released = true
+    await transaction(pool, async db => {
+      await db.query("select pg_advisory_xact_lock(103276215, 10)")
+      await db.query(`update opener.research_cache set payload=jsonb_build_object('units', greatest(0, (payload->>'units')::int - $2::int))
+        where kind='search' and cache_key=$1`, [cacheKey, units])
+    })
+  }
 }

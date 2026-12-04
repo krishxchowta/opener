@@ -8,6 +8,7 @@ import { officialResearchLinkScore, readOfficialContactPage, readYcContactProfil
 import { extractFounderClaims } from "./inference"
 import type { ResearchState, SourcePage } from "./types"
 import { canonicalUrl } from "./url-security"
+import { findPublishedFounderEmail, HunterPrivacyRestriction } from "./hunter-finder"
 import { issueHunterGrant } from "./hunter"
 import { freshMailbox, readMailboxVerdict, verifyHunterMailbox } from "./mailbox"
 import { BudgetError, inStage } from "./usage"
@@ -61,7 +62,7 @@ export async function discoverRecipient(options: {
   const verificationWorkflow = policy === "direct-email" ? options.workflow : undefined
   const domain = normalizedHost(homepage)
   if (!domain || !/^[a-z][a-z\d.-]+\.[a-z]{2,}$/.test(domain)) return { founder: null, recipient: null }
-  const cacheKey = `${homepage}:${provider}:${policy}${options.prioritizeFounderEmail ? ":founder-first" : ""}:identity-v2`
+  const cacheKey = `${homepage}:${provider}:${policy}${options.prioritizeFounderEmail ? ":founder-first" : ""}:identity-v3`
   const company = searchIdentity(options.company) || domain
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(29_000)])
   const decisions: SourceDecision[] = []
@@ -276,8 +277,31 @@ export async function discoverRecipient(options: {
   }
   const originalFounder = founder
   let candidates = collectCandidates(pages, founder, domain)
-  const initialRecipient = rankRecipients(candidates.map(candidate => ({ candidate, mailbox: "unknown" })))
-  if (initialRecipient?.kind !== "founder" && !savedRecipient && !signal.aborted) {
+  let hunterRestricted = false
+  let initialRecipient = rankRecipients(candidates.map(candidate => ({ candidate, mailbox: "unknown" })))
+  if (founder && initialRecipient?.kind !== "founder" && !savedRecipient &&
+      (policy === "direct-email" || options.prioritizeFounderEmail) && !signal.aborted) {
+    const hit = await inStage("email", () => findPublishedFounderEmail(founder.name, domain, signal,
+      () => options.onStage?.("email", "processing", "Checking Hunter for a published work address")))
+      .catch(error => { hunterRestricted = error instanceof HunterPrivacyRestriction; flagFailure(error); return null })
+    for (const link of hit?.links ?? []) {
+      try {
+        const url = new URL(link)
+        if (url.origin !== new URL(homepage).origin || signal.aborted) continue
+        const key = canonicalUrl(url)
+        let page = pages.find(evidence => evidence.official && canonicalUrl(new URL(evidence.url)) === key)
+        if (!page) page = { ...await readOfficialContactPage(url, signal), official: true }
+        const supported = collectCandidates([page], founder, domain).filter(candidate =>
+          candidate.kind === "founder" && candidate.email === hit?.email)
+        if (!supported.length) continue
+        pages = mergeEvidencePages([...pages, page])
+        candidates = collectCandidates(pages, founder, domain)
+        initialRecipient = rankRecipients(candidates.map(candidate => ({ candidate, mailbox: "unknown" })))
+        break
+      } catch { /* Continue with the next public source or existing contact fallback. */ }
+    }
+  }
+  if (!hunterRestricted && initialRecipient?.kind !== "founder" && !savedRecipient && !signal.aborted) {
     const pay = Boolean(founder) && (policy === "direct-email" || options.prioritizeFounderEmail) || policy === "enhanced" && !initialRecipient
     const plan = planResearchSearch("contact", company, domain, { founder: founder?.name })
     const more = await inStage("email", () => searchResearchEvidence(plan, signal, { allowPaid: pay }))

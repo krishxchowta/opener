@@ -25,6 +25,11 @@ it.skipIf(!testUrl)("persists research data, enforces concurrent limits, and rec
     expect(publicHunter.find(attempt => attempt.status === "rejected")).toMatchObject({
       reason: expect.objectContaining({ message: expect.stringContaining("10-credit") }),
     })
+    const successfulReservation = publicHunter.find(attempt => attempt.status === "fulfilled")
+    if (successfulReservation?.status !== "fulfilled") throw new Error("Expected a Hunter allowance reservation.")
+    await Promise.all([successfulReservation.value(), successfulReservation.value()])
+    await expect(reservePublicHunterCredits(0.5)).resolves.toBeTypeOf("function")
+    await expect(reservePublicHunterCredits(0.5)).rejects.toThrow(/10-credit/)
     const ledger = new PostgresUsageLedger(pool, { period: 1, workflow: 0.8, calls: 1 })
     const key = randomUUID()
     const duplicate = await Promise.allSettled([ledger.start("research", true, key), ledger.start("research", true, key)])

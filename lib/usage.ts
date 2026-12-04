@@ -210,7 +210,18 @@ export async function reserveUsage(request: Omit<RequestInfo, "stage">) {
     current.allowance.remaining -= ceiling
   }
   try {
-    return await usageLedger().reserve(current.workflow, { ...request, stage: current.stage })
+    const settle = await usageLedger().reserve(current.workflow, { ...request, stage: current.stage })
+    const allowance = current.allowance
+    if (!allowance) return settle
+    let released = false
+    return async (details: UsageDetails) => {
+      await settle(details)
+      const cost = details.actual ?? details.estimate
+      if (!released && cost != null && details.status !== "uncertain") {
+        released = true
+        allowance.remaining += Math.max(0, ceiling - units(cost))
+      }
+    }
   } catch (error) {
     if (current.allowance) current.allowance.remaining += ceiling
     throw error
