@@ -14,6 +14,7 @@ import type { RevenueResult } from "@/lib/revenue"
 import { UsageSettings } from "./usage-settings"
 import { selectExcerpt } from "@/lib/excerpts"
 import { stripCitationMarkers } from "@/lib/citation-markers"
+import { inlineReferences } from "@/lib/inline-references"
 import { companyWebsiteInput } from "@/lib/company-website"
 import { composeEmailDraft } from "@/lib/email-draft"
 import { CHAT_SESSION_KEY, type ChatMessage, type ChatSession, type OpenerLines } from "@/lib/chat-session"
@@ -350,20 +351,21 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
             )}
             {phase === "result" && result && (
               <div className="chat-thread">
-                <div className="chat-user"><p><span className="reference-chip submitted-company-link">{url}</span></p></div>
+                <div className="chat-user"><p><HighlightedReferences text={url} company="" website={url} /></p></div>
                 {messages.map(message => {
-                  if (message.kind === "request") return <div className="chat-user" key={message.id}><p><HighlightedReferences text={message.text} company={result.research.companyName} /></p></div>
-                  if (message.kind === "explanation") return <p className="chat-explanation glass-panel" key={message.id}><HighlightedReferences text={message.text} company={result.research.companyName} /></p>
+                  if (message.kind === "request") return <div className="chat-user" key={message.id}><p><HighlightedReferences text={message.text} company={result.research.companyName} website={url} /></p></div>
+                  if (message.kind === "explanation") return <p className="chat-explanation glass-panel" key={message.id}><HighlightedReferences text={message.text} company={result.research.companyName} website={url} /></p>
                   if (message.id !== latestOpenerId) return (
                     <div className="chat-prior glass-panel" key={message.id}>
                       <p className="chat-prior-label">Earlier opener</p>
-                      {message.lines.map((line, index) => <p className="chat-prior-line" key={index}><HighlightedReferences text={line} company={result.research.companyName} /></p>)}
+                      {message.lines.map((line, index) => <p className="chat-prior-line" key={index}><HighlightedReferences text={line} company={result.research.companyName} website={url} /></p>)}
                     </div>
                   )
                   return (
                     <ResultView
                       key={message.id}
                       result={result}
+                      website={url}
                       lines={lines}
                       onLineChange={(index, value) => setLines(current => current.map((line, lineIndex) => lineIndex === index ? value.replace(/[\r\n]+/g, " ") : line) as OpenerLines)}
                       onCopy={copyOpener}
@@ -521,19 +523,16 @@ function Composer(props: {
   )
 }
 
-function HighlightedReferences({ text, company }: { text: string; company: string }) {
-  const escaped = company.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  const web = String.raw`(?:https?:\/\/[^\s<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:\/[^\s<>]*)?)`
-  const pattern = new RegExp(escaped ? `${web}|(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])` : web, "giu")
-  const parts = []
-  let cursor = 0
-  for (const match of text.matchAll(pattern)) {
-    const value = match[0].replace(/[),.!?:;]+$/, "")
-    if (!value) continue
-    parts.push(text.slice(cursor, match.index), <span className="reference-chip" key={match.index}>{value}</span>)
-    cursor = match.index + value.length
-  }
-  return <>{parts}{text.slice(cursor)}</>
+function HighlightedReferences({ text, company, website, interactive = true }: {
+  text: string; company: string; website: string; interactive?: boolean
+}) {
+  return <>{inlineReferences(text, company, website, interactive).map((part, index) => {
+    if (part.kind === "text") return part.text
+    if (part.kind === "link" && interactive) {
+      return <a key={index} className="reference-chip reference-link" href={part.href} target="_blank" rel="noreferrer">{part.text}</a>
+    }
+    return <span key={index} className="reference-chip">{part.text}</span>
+  })}</>
 }
 
 const integrationLogoFiles = {
@@ -751,6 +750,7 @@ function ModelPicker({ choices, value, onChange, configured, disabled, publicDem
 
 function ResultView(props: {
   result: WorkflowResult
+  website: string
   lines: [string, string, string]
   onLineChange: (index: number, value: string) => void
   onCopy: () => void
@@ -773,7 +773,7 @@ function ResultView(props: {
         <div className="opener-lines">
           {props.lines.map((line, index) => (
             <div className="opener-line" key={index}>
-              <span aria-hidden="true"><HighlightedReferences text={line} company={research.companyName} />{" "}</span>
+              <span aria-hidden="true"><HighlightedReferences text={line} company={research.companyName} website={props.website} interactive={false} />{" "}</span>
               <textarea ref={index === 0 ? firstLine : undefined} value={line} onChange={event => props.onLineChange(index, event.target.value)} rows={1} readOnly={props.refining} aria-label={`Opener line ${index + 1}`} />
             </div>
           ))}

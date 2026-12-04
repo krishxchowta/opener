@@ -386,7 +386,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
-.chat-user .submitted-company-link, .result-intro .reference-chip { padding: .05em .28em; }
+.chat-user .reference-chip, .result-intro .reference-chip { padding: .05em .28em; }
+.reference-link { text-decoration: underline; text-underline-offset: .16em; }
 .result-intro h2 { font-size: clamp(32px, 5vw, 46px); }
 .opener-line:not(:focus-within) > span { visibility: visible; pointer-events: none; }
 .opener-line:not(:focus-within) > textarea { color: transparent; }
@@ -397,9 +398,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .company-url-slot { min-height: 49px; }
 .company-url-chip {
   position: relative;
-  display: inline-grid;
+  display: inline-block;
+  width: fit-content;
   max-width: 100%;
-  min-width: 3rem;
   overflow: hidden;
   vertical-align: top;
   border: 1px solid var(--line);
@@ -408,20 +409,20 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 }
 .company-url-chip:focus-within { border-color: var(--terracotta-soft); }
 .company-url-chip .company-url-width, .composer .company-url-chip textarea.company-url-input {
-  grid-area: 1 / 1;
   padding: 4px 9px;
   font-size: 15px;
   line-height: 24px;
   white-space: pre;
   min-width: 0;
 }
-.company-url-width { visibility: hidden; user-select: none; }
+.company-url-width { display: block; width: max-content; visibility: hidden; user-select: none; }
 .composer .company-url-chip textarea.company-url-input {
-  position: relative;
+  position: absolute;
+  inset: 0;
   color: var(--terracotta);
   display: block;
   min-height: 0;
-  height: 32px;
+  height: 100%;
   width: 100%;
   overflow: hidden;
 }
