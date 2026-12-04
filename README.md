@@ -2,7 +2,7 @@
 
 Opener researches a company's public website and drafts a specific, evidence-backed three-line cold email opener. You can edit, copy, or refine it using the same sources. Founder identity, public professional contact, and revenue qualification appear as supplementary evidence when available. Email actions open an editable draft and do not send it.
 
-**Production release target** [opener-workspace.vercel.app](https://opener-workspace.vercel.app). The Vercel project exists. A production release requires a credential authorised to configure its environment. The full phase record and release verification are in [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
+**Public demo** [opener-workspace.vercel.app](https://opener-workspace.vercel.app). The source repository is private. The deployment uses the tested release commit `78c6c02`. The full phase record and release verification are in [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
 
 ## Local setup
 
@@ -44,7 +44,7 @@ Keep credentials in server-only Vercel environment variables. Do not deploy loca
 
 Run `pnpm lint`, `pnpm test` and `pnpm build`. For PostgreSQL integration, apply the existing migrations to an isolated local PostgreSQL instance and pass its restricted runtime URL as `OPENER_TEST_DATABASE_URL` when running `pnpm exec vitest run tests/postgres.test.ts`.
 
-The controlled Buffer validation used two workflows and one inference call. The fresh opener took 16.73 s with ₹0.076165 estimated provider spend. The matching warm opener took 1.60 s, reused five pages, and recorded no provider charge. These timings are a single-company sample.
+The controlled Buffer validation used two workflows and one inference call. The fresh opener took 16.73 s with ₹0.076165 estimated provider spend. The matching warm opener took 1.60 s, reused five pages, and recorded no provider charge. These timings are a single-company sample. Production browser checks replayed the saved warm result to stay within the two-workflow limit.
 
 ## Limitations
 
