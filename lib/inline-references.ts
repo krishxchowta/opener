@@ -28,9 +28,9 @@ export function inlineReferences(text: string, company: string, website: string,
   try { host = new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`).hostname.replace(/^www\./i, "") } catch {}
   const boundary = String.raw`(?<![\p{L}\p{N}@._-])`
   const knownHost = host.includes(".")
-    ? `|${escape(host)}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])(?:[/?#][^\\s<>"'\x60]*)?`
+    ? `|${escape(host)}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])(?:[/?#][^\\s<>"'\\x60]*)?`
     : ""
-  const urls = `${boundary}(?:${webPrefix}[^\\s<>"'\x60]+${knownHost})`
+  const urls = `${boundary}(?:${webPrefix}[^\\s<>"'\\x60]+${knownHost})`
   const companyPattern = companyName ? `|${boundary}${escape(companyName)}(?![\\p{L}\\p{N}@_-])` : ""
   const code = "`[^`\r\n]*`"
   const pattern = new RegExp(`${code}|${formatMarkdown ? `${markdown}|` : ""}${urls}${companyPattern}`, "giu")
