@@ -376,3 +376,22 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .finding-body a { color: var(--terracotta); text-decoration: underline; text-underline-offset: 3px; }
 .finding-body a svg { display: inline; vertical-align: -1px; }
 @media (prefers-reduced-motion: reduce) { .finding-chevron { transition: none; } }
+
+.composer textarea.company-url-input, .chat-user .submitted-company-link { color: var(--terracotta); }
+.composer textarea.company-url-invalid, .company-url-feedback { color: #8c3f26; }
+.company-url-feedback { margin: 6px 14px 0; font-size: 12px; line-height: 1.4; text-align: left; }
+.composer-link-wipe {
+  position: absolute;
+  inset: 9px 10px auto;
+  height: 50px;
+  border-radius: 14px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(163, 76, 45, .10), transparent);
+  animation: company-url-wipe .52s var(--ease-out) both;
+}
+@keyframes company-url-wipe {
+  from { clip-path: inset(0 100% 0 0); opacity: .75; }
+  68% { opacity: .65; }
+  to { clip-path: inset(0 0 0 0); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .composer-link-wipe { display: none; } }

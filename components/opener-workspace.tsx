@@ -14,6 +14,7 @@ import type { RevenueResult } from "@/lib/revenue"
 import { UsageSettings } from "./usage-settings"
 import { selectExcerpt } from "@/lib/excerpts"
 import { stripCitationMarkers } from "@/lib/citation-markers"
+import { companyWebsiteInput } from "@/lib/company-website"
 import { composeEmailDraft } from "@/lib/email-draft"
 import { CHAT_SESSION_KEY, type ChatMessage, type ChatSession, type OpenerLines } from "@/lib/chat-session"
 import type { ContactDiscovery, MailboxVerdict } from "@/lib/contact-types"
@@ -125,7 +126,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
   }, [modelChoice])
 
   async function startResearch() {
-    if (!url.trim() || phase === "researching") return
+    if (!url.trim() || phase === "researching" || !companyWebsiteInput(url).url) return
     setError(null)
     setResult(null)
     setEmailDraft(null)
@@ -349,7 +350,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
             )}
             {phase === "result" && result && (
               <div className="chat-thread">
-                <div className="chat-user"><p>{url}</p></div>
+                <div className="chat-user"><p className="submitted-company-link">{url}</p></div>
                 {messages.map(message => {
                   if (message.kind === "request") return <div className="chat-user" key={message.id}><p>{message.text}</p></div>
                   if (message.kind === "explanation") return <p className="chat-explanation glass-panel" key={message.id}>{message.text}</p>
@@ -453,12 +454,17 @@ function Composer(props: {
   integrationsControl?: React.ReactNode
 }) {
   const isContext = props.phase === "result"
+  const [pasteCount, setPasteCount] = useState(0)
+  const feedbackId = useId()
+  const website = !isContext && props.url.trim() ? companyWebsiteInput(props.url) : undefined
+  const invalid = Boolean(website?.error)
   const value = isContext ? props.instruction : props.url
   const setValue = isContext ? props.setInstruction : props.setUrl
   return (
     <div className="composer-wrap">
       <div className="composer-focus-ring" />
       <div className="composer">
+        {!isContext && pasteCount > 0 && website && <div key={pasteCount} className="composer-link-wipe" aria-hidden="true" />}
         <div className="composer-leading" aria-hidden="true">{isContext ? <Sparkles size={18} /> : <Globe2 size={18} />}</div>
         <textarea
           rows={2}
@@ -467,11 +473,22 @@ function Composer(props: {
           inputMode={isContext ? "text" : "url"}
           spellCheck={isContext}
           autoCapitalize={isContext ? "sentences" : "none"}
+          className={website?.url ? "company-url-input" : invalid ? "company-url-invalid" : undefined}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? feedbackId : undefined}
           onChange={event => setValue(event.target.value)}
+          onPaste={event => {
+            if (isContext || props.busy) return
+            const pasted = event.clipboardData.getData("text/plain").trim()
+            if (!pasted) return
+            event.preventDefault()
+            setValue(pasted.slice(0, 2048))
+            setPasteCount(count => count + 1)
+          }}
           onKeyDown={event => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
-              if (!props.busy) props.onSubmit()
+              if (!props.busy && !invalid) props.onSubmit()
             }
           }}
           placeholder={isContext ? "Refine this opener…" : "e.g. company.com"}
@@ -486,13 +503,14 @@ function Composer(props: {
         </div>
         <button
           className={props.phase === "idle" ? "submit-button submit-research" : "submit-button"}
-          disabled={!value.trim() && !props.busy}
+          disabled={(!value.trim() || invalid) && !props.busy}
           onClick={props.busy ? props.onStop : props.onSubmit}
           aria-label={props.busy ? "Stop" : isContext ? "Send refinement" : "Research company"}
         >
           {props.busy ? <CircleStop size={18} /> : props.phase === "idle" ? <>Research company <ArrowRight size={16} /></> : <ArrowUp size={19} />}
         </button>
       </div>
+      {invalid && <p className="company-url-feedback" id={feedbackId} aria-live="polite">{website?.error}</p>}
     </div>
   )
 }

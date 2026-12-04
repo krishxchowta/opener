@@ -3,6 +3,7 @@ import { POST } from "../app/api/research/route"
 
 const fixtures = vi.hoisted(() => ({
   cached: true,
+  start: vi.fn().mockResolvedValue("workflow"),
   catalog: vi.fn().mockRejectedValue(new Error("catalog unavailable")),
   model: vi.fn(),
   revenue: vi.fn().mockRejectedValue(new Error("revenue unavailable")),
@@ -13,7 +14,7 @@ const fixtures = vi.hoisted(() => ({
 
 vi.mock("@/lib/usage", async importOriginal => ({
   ...await importOriginal<typeof import("../lib/usage")>(),
-  usageLedger: () => ({ start: async () => "workflow", finish: async () => undefined }),
+  usageLedger: () => ({ start: fixtures.start, finish: async () => undefined }),
   withUsage: (_id: string, _stage: string, run: () => unknown) => run(),
   withContactBudget: (_maximum: number, run: () => unknown) => run(),
 }))
@@ -85,4 +86,15 @@ it("delivers a newly generated three-line opener even when no revenue evidence i
   expect(output[completion].result.research.opener).toEqual(["first", "second", "third"])
   expect(output).toContainEqual(expect.objectContaining({ type: "stage", stage: "revenue", state: "unavailable" }))
   expect(output).not.toContainEqual(expect.objectContaining({ type: "error" }))
+})
+
+it("rejects clearly unsuitable input before creating a billable workflow", async () => {
+  fixtures.start.mockClear()
+  for (const url of ["not a link", "https://bit.ly/demo", "https://linkedin.com/company/acme", "https://acme.com/report.pdf", "http://127.0.0.1"]) {
+    const request = new Request("http://localhost/api/research", {
+      method: "POST", body: JSON.stringify({ url }), headers: { "Content-Type": "application/json" },
+    }) as Parameters<typeof POST>[0]
+    expect((await POST(request)).status).toBe(400)
+  }
+  expect(fixtures.start).not.toHaveBeenCalled()
 })

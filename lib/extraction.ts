@@ -93,6 +93,10 @@ function resolveSiteIcon(value: unknown, page: URL) {
   }
 }
 
+function parkedPage(title: string) {
+  return /^(?:domain parked|parked domain|domain for sale|website coming soon|this domain is for sale|buy this domain|[\w.-]+\.[a-z]{2,} is for sale)\b/i.test(title.trim())
+}
+
 async function fetchWithSafeRedirects(initial: URL, signal: AbortSignal, stayOnCompany = false) {
   let current = initial
   for (let redirect = 0; redirect <= 4; redirect += 1) {
@@ -107,10 +111,11 @@ async function fetchWithSafeRedirects(initial: URL, signal: AbortSignal, stayOnC
       current = destination
       continue
     }
+    if (response.status === 404 || response.status === 410) throw new UnsafeUrlError("That page does not exist. Try the company homepage.")
     if (!response.ok) throw new Error(`The website returned HTTP ${response.status}.`)
     const contentType = response.headers.get("content-type") || ""
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
-      throw new Error("The page did not return readable HTML.")
+      throw new UnsafeUrlError("That link is not a company web page.")
     }
     const declaredLength = Number(response.headers.get("content-length") || 0)
     if (declaredLength > MAX_HTML_BYTES) throw new Error("The page is too large to research safely.")
@@ -368,7 +373,10 @@ async function extractCached(url: URL, signal: AbortSignal, options: {
   const fallback = () => prior && { raw: prior.value, cacheHit: true, stale: true, retrievedAt: prior.storedAt }
   options.onRead?.()
   let raw: RawPage | undefined
-  try { raw = await directExtract(url, signal, options.directOnly) } catch (error) {
+  try {
+    raw = await directExtract(url, signal, options.directOnly)
+    if (parkedPage(raw.title)) throw new UnsafeUrlError("That domain appears parked. Paste the company’s active website.")
+  } catch (error) {
     if (error instanceof UnsafeUrlError) throw error
     signal.throwIfAborted()
     if (options.directOnly || !process.env.FIRECRAWL_API_KEY) {

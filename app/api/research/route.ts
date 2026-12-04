@@ -1,9 +1,10 @@
+import { companyWebsiteInput } from "@/lib/company-website"
 import { checkDemoQuota, isPublicDemo, issueDemoRefineGrant, readJson, RequestBodyError, sameOrigin } from "@/lib/public-demo"
 import { NextRequest } from "next/server"
 import { researchRequestSchema } from "@/lib/schemas"
 import { researchWebsite } from "@/lib/extraction"
 import { assertCloudModel, compressEvidence, InferenceError, synthesizeResearch } from "@/lib/inference"
-import { canonicalUrl, normalizeSubmittedUrl, UnsafeUrlError } from "@/lib/url-security"
+import { canonicalUrl, UnsafeUrlError } from "@/lib/url-security"
 import type { ResearchStage, ResearchState, StreamEvent } from "@/lib/types"
 import { attachVerification, discoverRecipient } from "@/lib/contact-discovery"
 import { normalizedHost, type EvidencePage } from "@/lib/contact-evidence"
@@ -32,6 +33,8 @@ export async function POST(request: NextRequest) {
   }
   const parsed = researchRequestSchema.safeParse(input)
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message || "Invalid request." }, { status: 400 })
+  const website = companyWebsiteInput(parsed.data.url)
+  if (!website.url) return Response.json({ error: website.error }, { status: 400 })
   const demo = isPublicDemo()
   if (demo && (parsed.data.provider === "ollama" || parsed.data.contactPolicy && parsed.data.contactPolicy !== "standard")) {
     return Response.json({ error: "The demo uses cloud inference and standard contact research." }, { status: 403 })
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
   let key: string
   let workflow: string
   try {
-    const url = canonicalUrl(normalizeSubmittedUrl(parsed.data.url))
+    const url = canonicalUrl(website.url)
     key = JSON.stringify([url, provider, parsed.data.model])
     if (active.has(key)) return Response.json({ error: "Research for this website and model is already running." }, { status: 409 })
     if (active.size >= 8) return Response.json({ error: "Research is busy. Try again shortly." }, { status: 429 })
@@ -83,7 +86,7 @@ export async function POST(request: NextRequest) {
       try {
         for (const name of ["website", "company", "opener", "founder", "email", "revenue", "final"] as const) stage(name, "pending")
         const checkCloud = () => provider === "aicredits" ? assertCloudModel(parsed.data.model) : Promise.resolve()
-        const extraction = await withUsage(workflow, "website", () => researchWebsite(parsed.data.url, runSignal, source => {
+        const extraction = await withUsage(workflow, "website", () => researchWebsite(website.url.href, runSignal, source => {
           const { content: _content, links: _links, ...safeSource } = source
           send({ type: "source", source: safeSource })
         }, {
