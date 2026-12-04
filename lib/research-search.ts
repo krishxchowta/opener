@@ -29,7 +29,7 @@ const terms = /[^\p{L}\p{N} .&'’-]/gu
 export const searchIdentity = (value: string) => value.replace(terms, " ").replace(/\s+/g, " ").trim().slice(0, 85)
 
 export function planResearchSearch(purpose: SearchPurpose, company: string, domain: string, options: {
-  founder?: string; includeDomains?: string[]; ycLookup?: boolean
+  founder?: string; companyInbox?: boolean; includeDomains?: string[]; ycLookup?: boolean
 } = {}): SearchPlan {
   const name = searchIdentity(company) || domain
   const founder = options.founder && searchIdentity(options.founder)
@@ -47,7 +47,9 @@ export function planResearchSearch(purpose: SearchPurpose, company: string, doma
   }
   if (purpose === "contact") {
     return { purpose, domain,
-      query: `${subject}${identity} ("work email" OR "contact" OR "press contact")`,
+      query: options.companyInbox
+        ? `site:${domain} (${founder ? `"${founder}" OR ` : ""}contact OR support OR partnerships OR press) ("email" OR "@${domain}")`
+        : `${subject}${identity} ("work email" OR "contact" OR "press contact")`,
       legacyQuery: `"${founder || name}" "${domain}" email contact partnerships press`,
     }
   }

@@ -11,7 +11,7 @@ const departed = /\b(?:former|previously|stepped down|left the company|departed|
 const namePart = String.raw`\p{Lu}[\p{L}\p{M}'’.-]+`
 const namePattern = String.raw`${namePart}(?:[ \t]+${namePart}){1,3}`
 const emailPattern = /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}/gi
-const sharedInboxes = ["hello", "contact", "info", "hey", "team", "sales", "support", "press", "media"]
+const sharedInboxes = ["partnerships", "partners", "business", "hello", "contact", "info", "hey", "team", "sales", "support", "press", "media"]
 
 function plain(text: string) {
   return text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")

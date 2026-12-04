@@ -51,10 +51,25 @@ function authorEvidence($: cheerio.CheerioAPI) {
     })
 }
 
+export function isBusinessContactPath(path: string) {
+  return /^\/(?:contact(?:-us)?|support|customer-support|help(?:\/contact)?|partners(?:hips)?|affiliate(?:s)?|press)\/?$/i.test(path)
+}
+
+function visibleEmailText($: cheerio.CheerioAPI) {
+  // Some sites encode the visible email text for their browser-side presentation.
+  $(".__cf_email__[data-cfemail]").each((_, element) => {
+    const encoded = $(element).attr("data-cfemail") ?? ""
+    if (!/^(?:[\da-f]{2}){4,255}$/i.test(encoded)) return
+    const bytes = Buffer.from(encoded, "hex")
+    const decoded = Buffer.from(bytes.subarray(1).map(value => value ^ bytes[0])).toString("utf8")
+    if (/^[^@\s<>]+@[^@\s<>]+\.[a-z]{2,}$/i.test(decoded)) $(element).text(decoded)
+  })
+}
+
 export function officialResearchLinkScore(path: string) {
   if (/^\/(?:about(?:-us)?|team|company|our-story|leadership|founders?)(?:\/[\w-]+)?\/?$/i.test(path)) return 4
   if (/^\/(?:blog\/)?[^/]*(?:founder|our-story|journey|bootstrapp|company-announcement)[^/]*\/?$/i.test(path)) return 3
-  if (/^\/(?:blog|news|authors?|press|contact(?:-us)?|impressum)\/?$/i.test(path)) return 2
+  if (isBusinessContactPath(path) || /^\/(?:blog|news|authors?|impressum)\/?$/i.test(path)) return 2
   if (/^\/(?:blog|news|authors?)\/[\w-]+\/?$/i.test(path)) return 1
   return 0
 }
@@ -121,7 +136,7 @@ async function fetchWithSafeRedirects(initial: URL, signal: AbortSignal, stayOnC
 }
 
 export async function readOfficialContactPage(url: URL, signal: AbortSignal) {
-  const key = `official-contact-v2:${canonicalUrl(url)}`
+  const key = `official-contact-v3:${canonicalUrl(url)}`
   const cached = await pageCache.getEntry(key)
   if (cached && new URL(cached.value.url).origin === url.origin) return { ...cached.value, retrievedAt: cached.storedAt, cacheHit: true }
   const { html, finalUrl } = await fetchWithSafeRedirects(url, AbortSignal.any([signal, AbortSignal.timeout(4500)]), true)
@@ -138,6 +153,7 @@ export async function readOfficialContactPage(url: URL, signal: AbortSignal) {
     } catch { return [] }
   })
   const body = $("h1,h2,h3,p,li,address,dd,td").toArray().map(element => cleanText($(element).text())).filter(Boolean)
+  visibleEmailText($)
   const contactBlocks = $("a, div, span").toArray().flatMap(element => {
     const block = $(element).contents().toArray().map(node => cleanText($(node).text())).filter(Boolean).join(" ")
     if (block.length > 280 || !/(?:@|\bfounder\b)/i.test(block)) return []
@@ -245,14 +261,16 @@ function parseHtml(html: string, pageUrl: URL): RawPage {
   }).get().filter(Boolean)
 
   $("script,style,noscript,svg,canvas,iframe,form,nav,footer,[role='navigation'],[aria-hidden='true']").remove()
+  visibleEmailText($)
+  const displayedAddresses = $(".__cf_email__[data-cfemail]").map((_, element) => $(element).text()).get().filter(value => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(value))
   const leadership = /\/(?:about|team|company)(?:\/|$)/i.test(pageUrl.pathname) ? leadershipEvidence($) : []
   const financial = /\/(?:metrics|open|transparency|revenue)\/?$/i.test(pageUrl.pathname) ? financialEvidence($) : []
   const root = $("main,article,[role='main']").first().length ? $("main,article,[role='main']").first() : $("body")
   const blocks = root.find("h1,h2,h3,p,li,dt,dd,blockquote,th,td").map((_, element) => cleanText($(element).text())).get()
   const deduped: string[] = []
   const seen = new Set<string>()
-  for (const block of [metaDescription, ...structured, ...authorEvidence($), ...leadership, ...financial, ...mail, ...blocks]) {
-    if (block.length < 18) continue
+  for (const block of [metaDescription, ...structured, ...authorEvidence($), ...leadership, ...financial, ...mail, ...displayedAddresses, ...blocks]) {
+    if (block.length < 18 && !displayedAddresses.includes(block)) continue
     const fingerprint = block.toLowerCase().replace(/\W/g, "").slice(0, 180)
     if (seen.has(fingerprint)) continue
     seen.add(fingerprint)

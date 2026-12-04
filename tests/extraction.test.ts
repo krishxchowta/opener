@@ -27,3 +27,11 @@ it("retains an official author biography outside the main article text", () => {
     <p>Jon is the founder of Bannerbear. He writes about automation.</p></div>`, url)
   expect(page.content).toContain("About the author: Jon Yongfook | Jon is the founder of Bannerbear.")
 })
+
+it("preserves a visibly published company inbox from an official support page", () => {
+  const email = "support@sample.example"
+  const key = 83
+  const encoded = Buffer.from([key, ...Buffer.from(email).map(byte => byte ^ key)]).toString("hex")
+  const { content } = parseHtml(`<main><p>Email our support team.</p><span class="__cf_email__" data-cfemail="${encoded}">[email protected]</span></main>`, new URL("https://sample.example/support/"))
+  expect(content).toContain(email)
+})

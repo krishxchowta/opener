@@ -295,3 +295,17 @@ it("corroborates credible interviews with company anchors under Standard and avo
   expect(result.recipient).toBeNull()
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+it("keeps a published support inbox when the founder has no direct address", async () => {
+  const domain = "official-fallback.example.test"
+  const support = `https://${domain}/support`
+  vi.mocked(readOfficialContactPage).mockResolvedValueOnce({
+    url: support, title: "Customer support", content: `Email us: support@${domain}`, links: [],
+    retrievedAt: stamp, provider: "direct", extractionCost: 0, cacheHit: false,
+  })
+  const { result } = await run(domain, "Maya Patel — Founder of Acme.", "standard", [support])
+  expect(result.founder?.name).toBe("Maya Patel")
+  expect(result.recipient).toMatchObject({ kind: "company", email: `support@${domain}`, verification: "unverified" })
+  expect(result.companyFallback?.email).toBe(result.recipient?.email)
+  expect(fetch).not.toHaveBeenCalled()
+})

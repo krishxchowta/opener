@@ -4,7 +4,7 @@ import { BoundedTtlCache } from "./cache"
 import { readCompanyContact, ResearchCache } from "./research-store"
 import { analyzeFounderEvidence, collectCandidates, companyKey, deterministicFounderClaims, mentionsCompanyDomain, normalizedHost, rankRecipients, type EvidencePage } from "./contact-evidence"
 import type { ContactDiscovery, ContactPolicy, FounderIdentity, FounderResearch, SourceDecision } from "./contact-types"
-import { officialResearchLinkScore, readOfficialContactPage, readYcContactProfile } from "./extraction"
+import { isBusinessContactPath, officialResearchLinkScore, readOfficialContactPage, readYcContactProfile } from "./extraction"
 import { extractFounderClaims } from "./inference"
 import type { ResearchState, SourcePage } from "./types"
 import { canonicalUrl } from "./url-security"
@@ -62,7 +62,7 @@ export async function discoverRecipient(options: {
   const verificationWorkflow = policy === "direct-email" ? options.workflow : undefined
   const domain = normalizedHost(homepage)
   if (!domain || !/^[a-z][a-z\d.-]+\.[a-z]{2,}$/.test(domain)) return { founder: null, recipient: null }
-  const cacheKey = `${homepage}:${provider}:${policy}${options.prioritizeFounderEmail ? ":founder-first" : ""}:identity-v3`
+  const cacheKey = `${homepage}:${provider}:${policy}${options.prioritizeFounderEmail ? ":founder-first" : ""}:identity-v4`
   const company = searchIdentity(options.company) || domain
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(29_000)])
   const decisions: SourceDecision[] = []
@@ -142,7 +142,7 @@ export async function discoverRecipient(options: {
       const key = canonicalUrl(url)
       const score = officialResearchLinkScore(url.pathname)
       if (url.origin !== new URL(homepage).origin || alreadyRead.has(key) || !score) return []
-      return [{ key, score: founder && /^\/contact/i.test(url.pathname) ? 5 : score }]
+      return [{ key, score: founder && isBusinessContactPath(url.pathname) ? 5 : score }]
     } catch { return [] }
   }).sort((a, b) => b.score - a.score)
   const needsOfficial = !founder || !savedRecipient && (!firstRecipient || (policy === "direct-email" || options.prioritizeFounderEmail) && firstRecipient.kind !== "founder")
@@ -162,7 +162,11 @@ export async function discoverRecipient(options: {
         pages = mergeEvidencePages([...pages, { ...page, official: true }])
         links = [...links, ...page.links]
         const found = analyze().ranked[0]
-        if (found && (!founder || rankRecipients(collectCandidates(pages, found, domain).map(candidate => ({ candidate, mailbox: "unknown" })))?.kind === "founder")) break
+        if (found && !founder) founder = found
+        if (founder) {
+          const contact = rankRecipients(collectCandidates(pages, founder, domain).map(candidate => ({ candidate, mailbox: "unknown" })))
+          if (contact?.kind === "founder" || contact && policy === "standard" && !options.prioritizeFounderEmail) break
+        }
       } catch { officialReadFailed = true; decision.outcome = "failed" }
     }
   }
@@ -302,8 +306,8 @@ export async function discoverRecipient(options: {
     }
   }
   if (!hunterRestricted && initialRecipient?.kind !== "founder" && !savedRecipient && !signal.aborted) {
-    const pay = Boolean(founder) && (policy === "direct-email" || options.prioritizeFounderEmail) || policy === "enhanced" && !initialRecipient
-    const plan = planResearchSearch("contact", company, domain, { founder: founder?.name })
+    const pay = Boolean(options.prioritizeFounderEmail) || policy === "direct-email" && Boolean(founder) || policy === "enhanced" && !initialRecipient
+    const plan = planResearchSearch("contact", company, domain, { founder: founder?.name, companyInbox: !initialRecipient })
     const more = await inStage("email", () => searchResearchEvidence(plan, signal, { allowPaid: pay }))
       .catch(error => { flagFailure(error); return [] })
     pages = mergeEvidencePages([...pages, ...more])
