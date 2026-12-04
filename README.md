@@ -38,7 +38,7 @@ Use Node 22, Mumbai region, Next.js defaults, and the Supavisor transaction pool
 | `OPENER_DEMO_WORKFLOW_INR`, `OPENER_DEMO_MONTHLY_INR` | Default public ceilings of ₹3 per workflow and ₹150 per month, capped by the existing ledger allocation. |
 | Other variables | See [the environment template](.env.example) for private mode, provider endpoints, and credit tuning. |
 
-Keep credentials in server-only Vercel environment variables. Do not deploy local credential files, local endpoints, or the private TrustMRR evidence file. The public demo uses Standard contact research, omits paid mailbox checks, limits active workflows, and only accepts model refinements for a recently issued draft. It fails closed if persistent quota accounting is unavailable. Operational usage is admin-only.
+Keep credentials in server-only Vercel environment variables. Do not deploy local credential files, local endpoints, or the private TrustMRR evidence file. The public demo uses Standard contact research, offers optional Hunter verification on published addresses within a shared 10-credit allowance, limits active workflows, and only accepts model refinements for a recently issued draft. It fails closed if persistent quota accounting is unavailable. Operational usage is admin-only.
 
 ## Verification
 

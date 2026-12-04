@@ -1,10 +1,10 @@
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
 import type { MailboxStatus } from "./contact-types"
 import { BudgetError } from "./usage"
-import { database } from "./database"
+import { database, transaction } from "./database"
 
 const grantSchema = z.object({ email: z.string().email().max(254), expires: z.number().int() })
 const attemptSchema = z.object({
@@ -110,3 +110,28 @@ export function hunterBudgetDirectory() {
   return process.env.OPENER_HUNTER_BUDGET_DIR || path.join(process.cwd(), ".opener", "hunter")
 }
 
+
+export function hunterConfigured() {
+  return Boolean(process.env.HUNTER_API_KEY && process.env.HUNTER_CREDIT_INR?.trim())
+}
+
+export async function reservePublicHunterCredits(credits: number) {
+  const pool = database()
+  if (!pool) throw new Error("Verification is temporarily unavailable.")
+  const cacheKey = createHash("sha256").update("opener:public-hunter-allowance:v1").digest("hex")
+  // Count the maximum cost of every dispatched attempt, including unknown billing outcomes.
+  const units = Math.ceil(Math.max(credits, 0.5) * 1000)
+  const reserved = await transaction(pool, async db => {
+    await db.query("select pg_advisory_xact_lock(103276215, 10)")
+    const { rows: [prior] } = await db.query<{ payload: { units: number } }>(
+      "select payload from opener.research_cache where kind='search' and cache_key=$1", [cacheKey])
+    const used = (prior?.payload.units ?? 0) + units
+    if (used > 10_000) return false
+    await db.query(`insert into opener.research_cache(kind,cache_key,payload,expires_at)
+      values('search',$1,$2,'9999-01-01T00:00:00Z')
+      on conflict(kind,cache_key) do update set payload=excluded.payload`,
+    [cacheKey, JSON.stringify({ units: used })])
+    return true
+  })
+  if (!reserved) throw new BudgetError("The public demo has reached its 10-credit Hunter allowance.")
+}

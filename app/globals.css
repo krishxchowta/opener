@@ -245,7 +245,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .draft-confirm input { width: auto; accent-color: var(--terracotta); }
 .email-sheet .draft-confirm span { color: var(--ink-soft); text-transform: none; letter-spacing: normal; font-size: 12px; }
 .email-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.email-actions a { text-decoration: none; display: inline-flex; align-items: center; gap: 7px; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 9px 12px; font-size: 10px; }
+.email-actions a, .email-actions button { text-decoration: none; display: inline-flex; align-items: center; gap: 7px; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 9px 12px; font-size: 10px; }
 .email-actions a:first-child { color: #fff; background: var(--ink); border-color: var(--ink); }
 .connection-state { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--ink-soft); }
 .connection-state > span { width: 7px; height: 7px; border-radius: 50%; background: #a35b4b; box-shadow: 0 0 0 4px rgba(163,91,75,.1); }

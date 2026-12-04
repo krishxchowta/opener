@@ -1,3 +1,4 @@
+import { reservePublicHunterCredits } from "../lib/hunter"
 import { checkDemoQuota } from "../lib/public-demo"
 import { randomUUID } from "node:crypto"
 import { expect, it, vi } from "vitest"
@@ -19,6 +20,11 @@ it.skipIf(!testUrl)("persists research data, enforces concurrent limits, and rec
   vi.stubEnv("OPENER_DATABASE_CA", "")
   const pool = database()!
   try {
+    const publicHunter = await Promise.allSettled(Array.from({ length: 21 }, () => reservePublicHunterCredits(0.5)))
+    expect(publicHunter.filter(attempt => attempt.status === "fulfilled")).toHaveLength(20)
+    expect(publicHunter.find(attempt => attempt.status === "rejected")).toMatchObject({
+      reason: expect.objectContaining({ message: expect.stringContaining("10-credit") }),
+    })
     const ledger = new PostgresUsageLedger(pool, { period: 1, workflow: 0.8, calls: 1 })
     const key = randomUUID()
     const duplicate = await Promise.allSettled([ledger.start("research", true, key), ledger.start("research", true, key)])

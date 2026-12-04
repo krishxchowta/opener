@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import {
   ArrowRight, ArrowUp, ChartNoAxesColumnIncreasing, Check, ChevronDown, CircleStop, Clipboard, ExternalLink,
-  Globe2, LoaderCircle, Mail, PencilLine, Plus, RefreshCw, Search, Send,
+  Globe2, LoaderCircle, Mail, PencilLine, Plus, RefreshCw, Search,
   Sparkles, UserRound, X,
 } from "lucide-react"
 import * as ModelMenu from "@radix-ui/react-dropdown-menu"
@@ -292,7 +292,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
 
   async function copyOpener() {
     try {
-      await navigator.clipboard.writeText(lines.join("\n"))
+      await navigator.clipboard.writeText(lines.map(stripCitationMarkers).join("\n"))
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
@@ -412,7 +412,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
 
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={16} /></button></div>}
         {emailDraft && <EmailComposer
-          draft={emailDraft}
+          draft={emailDraft} publicDemo={publicDemo}
           contact={contact}
           contactPending={contactPending}
           onChange={setEmailDraft}
@@ -722,6 +722,7 @@ function ResultView(props: {
   refining: boolean
 }) {
   const { research } = props.result
+  const firstLine = useRef<HTMLTextAreaElement>(null)
   return (
     <div className="result-stage">
       <div className="result-intro"><h2>{research.companyName}</h2></div>
@@ -734,12 +735,13 @@ function ResultView(props: {
           {props.lines.map((line, index) => (
             <div className="opener-line" key={index}>
               <span aria-hidden="true">{line}{" "}</span>
-              <textarea value={line} onChange={event => props.onLineChange(index, event.target.value)} rows={1} readOnly={props.refining} aria-label={`Opener line ${index + 1}`} />
+              <textarea ref={index === 0 ? firstLine : undefined} value={line} onChange={event => props.onLineChange(index, event.target.value)} rows={1} readOnly={props.refining} aria-label={`Opener line ${index + 1}`} />
             </div>
           ))}
         </div>
         <div className="writing-actions">
           <button className="primary-action" onClick={props.onCopy}>{props.copied ? <Check size={15} /> : <Clipboard size={15} />}{props.copied ? "Copied" : "Copy opener"}</button>
+          <button onClick={() => firstLine.current?.focus()} disabled={props.refining}><PencilLine size={15} /> Edit opener</button>
           <button title="Write a new angle using the same sources. Uses another model request." onClick={() => props.onRefine("Give me a different founder-to-founder conversation angle.")} disabled={props.refining}><RefreshCw size={15} className={props.refining ? "spin" : ""} /> Regenerate</button>
           <button onClick={props.onExplain} disabled={props.refining}><Search size={15} /> Why this angle?</button>
           <button onClick={props.onEmail} disabled={props.refining}><Mail size={15} /> Compose email</button>
@@ -814,8 +816,8 @@ function SourceLogo({ source }: { source: DisplaySource }) {
   )
 }
 
-function EmailComposer({ draft, contact, contactPending, onChange, onClose, onMailboxChecked }: {
-  draft: EmailDraft; contact: ContactDiscovery | null; contactPending: boolean
+function EmailComposer({ draft, publicDemo, contact, contactPending, onChange, onClose, onMailboxChecked }: {
+  draft: EmailDraft; publicDemo: boolean; contact: ContactDiscovery | null; contactPending: boolean
   onChange: (draft: EmailDraft) => void; onClose: () => void
   onMailboxChecked: (token: string, mailbox: MailboxVerdict) => void
 }) {
@@ -833,7 +835,7 @@ function EmailComposer({ draft, contact, contactPending, onChange, onClose, onMa
   const contactLabel = recipient && (recipient.kind === "company"
     ? "Published company inbox" : "Publicly associated with the founder")
   const mailboxLabel = mailbox && ({ valid: "Deliverable", invalid: "Undeliverable", catch_all: "Catch-all", unknown: "Inconclusive" }[mailbox.status])
-  const canCheck = contact?.verificationToken && usingResearch && recipient?.email === contact.recipient?.email
+  const canCheck = contact?.verificationToken && usingResearch && recipient?.email === contact.recipient?.email && (!publicDemo || !mailbox || stale)
   const subject = stripCitationMarkers(draft.subject)
   const body = stripCitationMarkers(draft.body)
   const params = new URLSearchParams({ su: subject, body })
@@ -841,6 +843,11 @@ function EmailComposer({ draft, contact, contactPending, onChange, onClose, onMa
   const outlook = new URLSearchParams({ subject, body })
   if (to) outlook.set("to", to)
   const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+  const emailApps = [
+    { label: "Gmail draft", icon: <IntegrationLogo brand="gmail" size={16} />, href: `https://mail.google.com/mail/?view=cm&fs=1&${params.toString()}`, web: true },
+    { label: "Outlook draft", icon: <IntegrationLogo brand="outlook" size={16} />, href: `https://outlook.office.com/mail/deeplink/compose?${outlook.toString()}`, web: true },
+    { label: "Default email app", icon: <Mail size={16} aria-hidden="true" />, href: mailto, web: false },
+  ]
 
   async function verifyWithHunter() {
     const token = contact?.verificationToken
@@ -892,12 +899,12 @@ function EmailComposer({ draft, contact, contactPending, onChange, onClose, onMa
         <label><span>Subject</span><input value={draft.subject} onChange={event => onChange({ ...draft, subject: event.target.value })} /></label>
         <label className="body-field"><span>Message</span><textarea value={draft.body} onChange={event => onChange({ ...draft, body: event.target.value })} rows={12} /></label>
         {to && to !== rejectedAddress && <label className="draft-confirm"><input type="checkbox" checked={confirmedAddress === to} onChange={event => setConfirmedAddress(event.target.checked ? to : null)} /> <span>I’ve reviewed this recipient.</span></label>}
-        <p className="safe-note">Choose an email app to review the draft before sending.</p>
-        {mayOpenDraft && <div className="email-actions">
-          <a href={`https://mail.google.com/mail/?view=cm&fs=1&${params.toString()}`} target="_blank" rel="noreferrer"><IntegrationLogo brand="gmail" size={14} /> Gmail draft</a>
-          <a href={`https://outlook.office.com/mail/deeplink/compose?${outlook.toString()}`} target="_blank" rel="noreferrer"><IntegrationLogo brand="outlook" size={14} /> Outlook draft</a>
-          <a href={mailto}><Send size={14} /> Default email app</a>
-        </div>}
+        <p className="safe-note">{mayOpenDraft ? "Choose an email app to review the draft before sending." : "Review the recipient to open this draft in your email app."}</p>
+        <div className="email-actions">
+          {emailApps.map(app => mayOpenDraft
+            ? <a key={app.label} href={app.href} target={app.web ? "_blank" : undefined} rel={app.web ? "noreferrer" : undefined}>{app.icon}{app.label}</a>
+            : <button key={app.label} type="button" disabled>{app.icon}{app.label}</button>)}
+        </div>
       </div>
     </div>
   )

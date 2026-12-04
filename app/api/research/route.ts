@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
             ? { ...preserved, verificationToken: contact.verificationToken }
             : await attachVerification(preserved, undefined, runSignal)
           const { founderResearch: _founderResearch, ...publicContact } = present
-          if (demo) delete publicContact.verificationToken
+          if (demo && publicContact.recipient?.origin !== "published") delete publicContact.verificationToken
           send({ type: "contact", contact: publicContact })
         }
         const sharedEvidence = Promise.withResolvers<EvidencePage[]>()

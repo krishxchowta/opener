@@ -1,6 +1,6 @@
 import { BoundedTtlCache } from "./cache"
 import { database } from "./database"
-import { hunterBudgetDirectory, runBudgetedHunterCheck } from "./hunter"
+import { hunterBudgetDirectory, reservePublicHunterCredits, runBudgetedHunterCheck } from "./hunter"
 import { creditRate, hunterCreditsPerVerification, reserveUsage, usageLedger, withUsage } from "./usage"
 import type { MailboxStatus, MailboxVerdict } from "./contact-types"
 
@@ -21,7 +21,7 @@ export function freshMailbox(verdict: MailboxVerdict | undefined, now = Date.now
   return verdict !== undefined && Date.parse(verdict.expiresAt) > now
 }
 
-async function checkAndPersist(email: string, key: string, workflow: string, signal: AbortSignal | undefined, now: () => number, onDispatch?: () => void): Promise<MailboxVerdict> {
+async function checkAndPersist(email: string, key: string, workflow: string, signal: AbortSignal | undefined, now: () => number, onDispatch?: () => void, publicDemo = false): Promise<MailboxVerdict> {
   const endpoint = new URL("https://api.hunter.io/v2/email-verifier")
   endpoint.searchParams.set("email", email)
   const charged = hunterCreditsPerVerification()
@@ -32,12 +32,19 @@ async function checkAndPersist(email: string, key: string, workflow: string, sig
     await settle({ status: "failed", credits: 0, estimate: 0, billingBasis: "rejected" })
     signal.throwIfAborted()
   }
+  if (publicDemo) {
+    try { await reservePublicHunterCredits(charged) }
+    catch (error) {
+      await settle({ status: "failed", credits: 0, estimate: 0, billingBasis: "rejected" })
+      throw error
+    }
+  }
   onDispatch?.()
   let response: Response
   let result
   try {
     response = await fetch(endpoint, {
-      headers: { Authorization: `Bearer ${key}` },
+      headers: { "X-API-KEY": key },
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(22_000)]) : AbortSignal.timeout(22_000),
       redirect: "error", cache: "no-store",
     })
@@ -84,12 +91,24 @@ async function checkAndPersist(email: string, key: string, workflow: string, sig
 }
 
 export async function verifyHunterMailbox(address: string, key: string, options: {
-  refresh?: boolean; workflow?: string; signal?: AbortSignal; directory?: string; now?: () => number; onDispatch?: () => void
+  publicDemo?: boolean; refresh?: boolean; workflow?: string; signal?: AbortSignal; directory?: string; now?: () => number; onDispatch?: () => void
 } = {}) {
   const email = normalEmail(address)
   const now = options.now ?? Date.now
   const previous = await readMailboxVerdict(email)
   if (!options.refresh && previous && freshMailbox(previous, now())) return { verdict: previous, cached: true }
+  if (options.publicDemo) {
+    const ledger = usageLedger()
+    const workflow = await ledger.start("verification", false)
+    try {
+      const verdict = await withUsage(workflow, "email", () => checkAndPersist(email, key, workflow, options.signal, now, undefined, true))
+      await ledger.finish(workflow, "completed")
+      return { verdict, cached: false }
+    } catch (error) {
+      await ledger.finish(workflow, "failed")
+      throw error
+    }
+  }
   let verdict: MailboxVerdict | undefined
   const outcome = await runBudgetedHunterCheck({
     email, key, directory: options.directory ?? hunterBudgetDirectory(), now: new Date(now()),
