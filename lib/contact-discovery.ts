@@ -51,6 +51,7 @@ export async function discoverRecipient(options: {
   homepage: string; contactLinks: string[]; company: string; pages: SourcePage[]
   signal: AbortSignal; provider: "aicredits" | "ollama"
   policy?: ContactPolicy
+  prioritizeFounderEmail?: boolean
   workflow?: string
   onEvidence?: (pages: EvidencePage[]) => void
   onStage?: (stage: "founder" | "email", state: ResearchState, message?: string) => void
@@ -60,7 +61,7 @@ export async function discoverRecipient(options: {
   const verificationWorkflow = policy === "direct-email" ? options.workflow : undefined
   const domain = normalizedHost(homepage)
   if (!domain || !/^[a-z][a-z\d.-]+\.[a-z]{2,}$/.test(domain)) return { founder: null, recipient: null }
-  const cacheKey = `${homepage}:${provider}:${policy}`
+  const cacheKey = `${homepage}:${provider}:${policy}${options.prioritizeFounderEmail ? ":founder-first-v1" : ""}`
   const company = searchIdentity(options.company) || domain
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(29_000)])
   const decisions: SourceDecision[] = []
@@ -79,7 +80,7 @@ export async function discoverRecipient(options: {
   const staticDecision = (source: string, reason: string, cached = false): SourceDecision =>
     ({ source, reason, cached, external: false, outcome: "skipped", estimatedInr: 0 })
   const persisted = await readCompanyContact(homepage).catch(() => undefined)
-  const cached = await contactCache.getEntry(cacheKey) ?? (policy === "standard" ? await contactCache.getEntry(`${homepage}:${provider}`) : undefined)
+  const cached = await contactCache.getEntry(cacheKey) ?? (policy === "standard" && !options.prioritizeFounderEmail ? await contactCache.getEntry(`${homepage}:${provider}`) : undefined)
   const matchesProfile = (page: { companyName?: string; links: string[] }) => {
     const profileName = companyKey(page.companyName ?? "")
     if (!profileName || normalizedHost(page.links[0] ?? "") !== domain) return false
@@ -132,7 +133,8 @@ export async function discoverRecipient(options: {
   } else if (!founder) options.onStage?.("founder", "processing", "Checking existing founder evidence")
   const alreadyRead = new Set(pages.map(page => canonicalUrl(new URL(page.url))))
   const firstRecipient = rankRecipients(collectCandidates(pages, founder, domain).map(candidate => ({ candidate, mailbox: "unknown" })))
-  const savedRecipient = founderReused && persisted?.recipient?.kind === "founder" ? persisted.recipient : null
+  const savedRecipient = (founderReused || canReuse && founder?.name === prior?.name) &&
+    persisted?.recipient?.kind === "founder" && persisted.recipient.origin === "published" ? persisted.recipient : null
   const officialUrls = [...new Set([
     ...options.contactLinks,
     ...["/about", "/team", "/contact"].map(path => new URL(path, homepage).href),
@@ -140,7 +142,7 @@ export async function discoverRecipient(options: {
     .filter(url => !alreadyRead.has(url))
     .sort((a, b) => Number(b.includes("/contact") === Boolean(founder)) - Number(a.includes("/contact") === Boolean(founder)))
     .slice(0, 3)
-  const needsOfficial = !founder || !savedRecipient && (!firstRecipient || policy === "direct-email" && firstRecipient.kind !== "founder")
+  const needsOfficial = !founder || !savedRecipient && (!firstRecipient || (policy === "direct-email" || options.prioritizeFounderEmail) && firstRecipient.kind !== "founder")
   const mxPromise = hasMailRouting(domain, signal)
   const official = await Promise.all((needsOfficial ? officialUrls : []).map(async url => {
     try {
@@ -201,7 +203,7 @@ export async function discoverRecipient(options: {
     const peers = route.choices.flatMap(({ source }) => source.domain && source.reliability === "editorial" ? [source.domain] : [])
     const domains = target?.domain && !ycLookup ? [...new Set([target.domain, ...peers, "techcrunch.com", "reuters.com"])].slice(0, 3) : []
     const plan = planResearchSearch("founder", company, domain, { includeDomains: domains, ycLookup })
-    let external = await inStage("founder", () => searchResearchEvidence(plan, signal, { allowPaid: policy !== "standard", decision,
+    let external = await inStage("founder", () => searchResearchEvidence(plan, signal, { allowPaid: policy !== "standard" || Boolean(options.prioritizeFounderEmail), decision,
       onRequest: () => options.onStage?.("founder", "processing", "Checking public sources") }))
       .catch(error => { decision.outcome = error instanceof BudgetError ? "skipped" : "failed"; flagFailure(error); return [] })
     const profiles = external.map(page => ycProfile(page.url)).filter((value): value is string => Boolean(value))
@@ -261,8 +263,8 @@ export async function discoverRecipient(options: {
   const originalFounder = founder
   let candidates = collectCandidates(pages, founder, domain)
   const initialRecipient = rankRecipients(candidates.map(candidate => ({ candidate, mailbox: "unknown" })))
-  if (initialRecipient?.kind !== "founder" && !(founderReused && savedRecipient) && !signal.aborted) {
-    const pay = policy === "direct-email" && Boolean(founder) || policy === "enhanced" && !initialRecipient
+  if (initialRecipient?.kind !== "founder" && !savedRecipient && !signal.aborted) {
+    const pay = Boolean(founder) && (policy === "direct-email" || options.prioritizeFounderEmail) || policy === "enhanced" && !initialRecipient
     const plan = planResearchSearch("contact", company, domain, { founder: founder?.name })
     const more = await inStage("email", () => searchResearchEvidence(plan, signal, { allowPaid: pay }))
       .catch(error => { flagFailure(error); return [] })
@@ -276,14 +278,14 @@ export async function discoverRecipient(options: {
   }
   options.onEvidence?.(pages)
   const discoveredRecipient = rankRecipients(candidates.map(candidate => ({ candidate, mailbox: "unknown" })))
-  const recipient = discoveredRecipient?.kind === "founder" ? discoveredRecipient : founderReused && savedRecipient ? savedRecipient : discoveredRecipient
+  const recipient = discoveredRecipient?.kind === "founder" ? discoveredRecipient : savedRecipient && founder?.name === originalFounder?.name ? savedRecipient : discoveredRecipient
   const companyFallback = rankRecipients(candidates.filter(candidate => candidate.kind === "company").map(candidate => ({ candidate, mailbox: "unknown" })))
   const result: ContactDiscovery = { ...contact(), recipient, companyFallback }
   if (founder !== originalFounder) options.onStage?.("founder", founder ? "completed" : "unavailable")
   let dispatched = false
   const verified = await attachVerification(result, verificationWorkflow, signal, () => { dispatched = true })
   if (dispatched && !freshMailbox(verified.mailbox)) incomplete = true
-  options.onStage?.("email", recipient ? incomplete ? "partial" : "completed" : incomplete ? budgetMessage ? "skipped" : "failed" : policy === "standard" ? "skipped" : "unavailable", budgetMessage)
+  options.onStage?.("email", recipient ? incomplete ? "partial" : "completed" : incomplete ? budgetMessage ? "skipped" : "failed" : policy === "standard" && !options.prioritizeFounderEmail ? "skipped" : "unavailable", budgetMessage)
   if (!signal.aborted && !founderIncomplete && !incomplete) await contactCache.set(cacheKey, { ...result, alternatives: analysis.ranked.slice(1) },
     founder || recipient ? undefined : 30 * 60_000)
   return verified

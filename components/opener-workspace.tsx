@@ -144,7 +144,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, provider: selected.provider, model: selected.model }),
+        body: JSON.stringify({ url, provider: selected.provider, model: selected.model, prioritizeFounderEmail: true }),
       })
       if (!response.ok || !response.body) {
         const payload = await response.json().catch(() => ({}))
@@ -412,7 +412,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
 
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={16} /></button></div>}
         {emailDraft && <EmailComposer
-          draft={emailDraft} publicDemo={publicDemo}
+          draft={emailDraft} publicDemo={publicDemo} companyName={result?.research.companyName ?? ""}
           contact={contact}
           contactPending={contactPending}
           onChange={setEmailDraft}
@@ -659,7 +659,7 @@ function IntegrationsMenu({ status, hasDraft, onOpenDraft, onOpenLocal, publicDe
         <ModelMenu.Content className="model-menu glass-panel integrations-menu" side="top" align="start" sideOffset={9} collisionPadding={14}>
           <ModelMenu.Label className="integrations-title">Integrations</ModelMenu.Label>
           <ModelMenu.Item className="model-option integration-row" disabled={!status?.hunter || !hasDraft} onSelect={onOpenDraft}>
-            <IntegrationLogo brand="hunter" size={20} /><span>Hunter <small>{status?.hunter ? "Manual check · 1 attempt per day" : describe(status?.hunter)}</small></span>
+            <IntegrationLogo brand="hunter" size={20} /><span>Hunter <small>{status?.hunter ? (publicDemo ? "Manual mailbox verification" : "Manual check · 1 attempt per day") : describe(status?.hunter)}</small></span>
           </ModelMenu.Item>
           <ModelMenu.Item className="model-option integration-row" asChild>
             <a href="https://docs.firecrawl.dev/" target="_blank" rel="noreferrer"><IntegrationLogo brand="firecrawl" size={20} /><span>Firecrawl <small>{describe(status?.firecrawl)} · research</small></span><ExternalLink size={13} aria-hidden="true" /></a>
@@ -816,8 +816,8 @@ function SourceLogo({ source }: { source: DisplaySource }) {
   )
 }
 
-function EmailComposer({ draft, publicDemo, contact, contactPending, onChange, onClose, onMailboxChecked }: {
-  draft: EmailDraft; publicDemo: boolean; contact: ContactDiscovery | null; contactPending: boolean
+function EmailComposer({ draft, publicDemo, companyName, contact, contactPending, onChange, onClose, onMailboxChecked }: {
+  draft: EmailDraft; publicDemo: boolean; companyName: string; contact: ContactDiscovery | null; contactPending: boolean
   onChange: (draft: EmailDraft) => void; onClose: () => void
   onMailboxChecked: (token: string, mailbox: MailboxVerdict) => void
 }) {
@@ -832,6 +832,9 @@ function EmailComposer({ draft, publicDemo, contact, contactPending, onChange, o
   const to = manualTo ?? recipient?.email ?? ""
   const usingResearch = Boolean(recipient && to === recipient.email)
   const mayOpenDraft = !to || (to !== rejectedAddress && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) && to === confirmedAddress)
+  const linkedInSearch = contact?.founder && recipient?.kind !== "founder"
+    ? `https://www.linkedin.com/search/results/people/?${new URLSearchParams({ keywords: [contact.founder.name, companyName].filter(Boolean).join(" ") })}`
+    : null
   const contactLabel = recipient && (recipient.kind === "company"
     ? "Published company inbox" : "Publicly associated with the founder")
   const mailboxLabel = mailbox && ({ valid: "Deliverable", invalid: "Undeliverable", catch_all: "Catch-all", unknown: "Inconclusive" }[mailbox.status])
@@ -899,6 +902,10 @@ function EmailComposer({ draft, publicDemo, contact, contactPending, onChange, o
         <label><span>Subject</span><input value={draft.subject} onChange={event => onChange({ ...draft, subject: event.target.value })} /></label>
         <label className="body-field"><span>Message</span><textarea value={draft.body} onChange={event => onChange({ ...draft, body: event.target.value })} rows={12} /></label>
         {to && to !== rejectedAddress && <label className="draft-confirm"><input type="checkbox" checked={confirmedAddress === to} onChange={event => setConfirmedAddress(event.target.checked ? to : null)} /> <span>I’ve reviewed this recipient.</span></label>}
+        {linkedInSearch && <div className="draft-contact">
+          <p>A direct founder email couldn’t be established. Confirm the founder’s profile before messaging.</p>
+          <a className="draft-verify" href={linkedInSearch} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" /> Find founder on LinkedIn</a>
+        </div>}
         <p className="safe-note">{mayOpenDraft ? "Choose an email app to review the draft before sending." : "Review the recipient to open this draft in your email app."}</p>
         <div className="email-actions">
           {emailApps.map(app => mayOpenDraft

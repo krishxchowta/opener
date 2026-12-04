@@ -27,18 +27,19 @@ it("reuses official evidence and only dispatches the direct-email lookup when th
     id: "team", index: 1, url: `${home}/team`, title: "Acme team", favicon: "", excerpt: "",
     content: `Maya Patel — Co-founder, CEO\nContact us: hello@${domain}`, provider: "direct", cacheHit: false,
   }
-  const run = async (policy: ContactPolicy, budget?: number) => {
+  const run = async (policy: ContactPolicy, budget?: number, prioritizeFounderEmail?: boolean) => {
     const workflow = await usageLedger().start("research", true)
     return withUsage(workflow, "founder", () => withContactBudget(budget, () => discoverRecipient({
       homepage: home, company: "Acme", contactLinks: [source.url], pages: [source],
-      signal: new AbortController().signal, provider: "aicredits", policy,
+      signal: new AbortController().signal, provider: "aicredits", policy, prioritizeFounderEmail,
     })))
   }
   expect((await run("standard")).recipient?.kind).toBe("company")
   expect((await run("enhanced")).recipient?.kind).toBe("company")
   expect(await run("direct-email", 0.5)).toMatchObject({ recipient: { kind: "company" } })
   expect(fetch).not.toHaveBeenCalled()
-  expect((await run("direct-email")).recipient?.kind).toBe("founder")
+  expect((await run("standard", 2, true)).recipient?.kind).toBe("founder")
+  expect((await run("standard", 2, true)).recipient?.kind).toBe("founder")
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(readOfficialContactPage).not.toHaveBeenCalledWith(new URL(source.url), expect.anything())
   expect(await usageLedger().summary()).toMatchObject({ spent: 1.14 })

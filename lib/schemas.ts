@@ -33,6 +33,7 @@ export const researchRequestSchema = z.object({
   provider: z.enum(["auto", "aicredits", "ollama"]).default("auto"),
   model: z.string().max(200).optional(),
   contactPolicy: z.enum(["standard", "enhanced", "direct-email"]).default("standard"),
+  prioritizeFounderEmail: z.boolean().optional(),
   contactBudgetInr: z.number().finite().min(0).max(100).optional(),
 })
 
