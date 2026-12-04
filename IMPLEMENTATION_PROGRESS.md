@@ -298,3 +298,35 @@ Vercel project `opener-workspace` was created on the existing team. Production c
 - The browser smoke saw zero model or integration API requests during initial page load. At 1,440 pixels, compressed JavaScript transfer was 151,478 bytes in the Phase 6 Chrome run and 151,940 bytes in the final local build. Deferring network calls did not reduce the overall script transfer.
 
 **Remaining release limits.** The public site has a small global demo quota, uses standard contact research and does not automatically send mail. Sparse sites and conflicting disclosures can still leave secondary evidence unresolved. A warm production browser replay is not evidence of provider latency on Vercel. Before expanding beyond the demo, use a representative corpus and test peak concurrency, provider throttling, Supavisor saturation and billed amounts under the actual workload.
+
+## Founder discovery regression — 4 December 2026
+
+The Bannerbear production workflow `c6a84aa4-d54a-418c-8323-81e3471ab463` completed its opener but stored an unresolved founder with zero candidates. Its five website pages included About, where the site presents the founder by first name. The cached About page also contained links to a founder story, but the contact crawler used a narrow path allowlist, skipped already-read URLs and never followed those story links. Its name parser also missed first-person founder statements and author bios whose name and role appear in separate elements. The remaining path routed a paid founder search toward Product Hunt based on a generic developer-product signal. Firecrawl returned HTTP 200 and reported five credits, but no usable founder claim was retained for that operation. The raw provider response was not stored, so the ledger cannot distinguish omitted search results from results rejected during normalisation. The founder search itself was neither blocked by Standard policy in this run nor rejected for budget. The unresolved contact cache could then repeat the failure.
+
+The resolver now follows at most three relevant links surfaced by retrieved official pages. It prioritises team pages, founder stories and related articles, reuses already retrieved evidence, and stops the identity pass as soon as a credible current founder is resolved. Guarded HTML extraction preserves structured organisation fields and explicit author bios separately from article body text. The resolver checks the name and company against an explicit founder phrase and still tracks contradictory departure evidence and independent corroboration. Generic directory hints no longer narrow the fallback to a single product directory. A credible editorial or verified accelerator route can still narrow the search when supported.
+
+Standard allows one bounded identity search if cached and official evidence remain insufficient. It continues to disallow a paid email search unless the caller selects an email escalation policy or the existing founder-email priority option. Firecrawl still reserves up to five credits (₹1.90 at the configured tariff) for a search with three extracted results, or two credits for a links-only accelerator lookup. The public workflow ceiling remains ₹3. The versioned contact cache ignores earlier unresolved decisions while retaining stored founder and source evidence. New clean unresolved results expire after ten minutes. Timed-out, failed or budget-limited discovery is ineligible for a new negative cache entry. The official contact extraction cache also has a scoped version for the richer evidence, with no schema changes or production invalidation.
+
+Changed files are `lib/contact-discovery.ts`, `lib/contact-evidence.ts`, `lib/extraction.ts`, `tests/founder-research.test.ts`, and `tests/extraction.test.ts`. The full suite passed all 82 tests with PostgreSQL enabled. Type-checking and the production build passed. Fixtures cover older unresolved evidence, a linked founder story, author blocks outside the body, conflicting claims, current non-founder CEOs, co-founders, unrelated companies, credible independent interviews, exhausted budgets, provider failure, and Standard avoiding paid email searches.
+
+One selectively refreshed Bannerbear workflow ran on the production build locally in public-demo mode against real providers and the existing Supabase database. Workflow `9a800508-c55e-4238-8889-4324e77439a5` returned **Jon Yongfook**, confirmed, with the official excerpt “I'm Jon Yongfook the founder of Bannerbear.” No credible direct address or company fallback was retained, and Hunter was not called. [Official founder story](https://www.bannerbear.com/journey-to-10k-mrr/)
+
+| Measurement | Original production run | Selective refresh |
+| --- | ---: | ---: |
+| Website pages reused | 0 of 5 | 5 of 5 |
+| Model calls | 1 | 0 |
+| Input / output tokens | 2,639 / 1,401 | 0 / 0 |
+| Metered provider requests | 2 | 1 |
+| Documented direct founder-page requests | unavailable | 2 |
+| Time until opener, measured by client | unavailable | 2.59 s |
+| Total client-observed duration | unavailable | 14.10 s |
+| Total persisted workflow duration | 20.26 s | 12.52 s |
+| Firecrawl reported credits by stage | 5 founder | 4 email |
+| Estimated founder expenditure | ₹1.90 | ₹0 |
+| Estimated total expenditure | ₹1.994262 | ₹1.52 |
+
+The ledger has no provider-confirmed INR charge for either run. Direct website and DNS requests are not aggregated into a global request count. The refresh used a cached opener and shifted spend to the separate email task, so its total cost difference does not measure a general workflow saving. A page without a suitable public link or credible corroborating evidence may still remain unresolved. Paid fallbacks may be skipped under the existing budget or deadline.
+
+Runtime fix commit `a6d303d`.
+
+Production deployment `dpl_ERDJjvmD4yhou8C5oGK9sDgURcum` is Ready and serves the public Opener alias. The deployed browser displayed the confirmed founder, official source, blank recipient and LinkedIn fallback when replaying the recorded live response. No second paid Bannerbear workflow was performed.
