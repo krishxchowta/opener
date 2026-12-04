@@ -332,7 +332,7 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
         {phase === "idle" && (
           <div className="hero-copy">
             <p className="eyebrow">Founder outreach</p>
-            <h1>Open with <em>something real.</em></h1>
+            <h1>Make the first line <em>count.</em></h1>
             <p className="hero-subtitle">Enter a company website. Get a three-line cold email opener grounded in what the company actually says.</p>
           </div>
         )}
