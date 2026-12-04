@@ -116,9 +116,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .settings-content h3 { margin: 19px 0 0; color: var(--ink); font-size: 13px; font-weight: 600; }
 .settings-note, .settings-warning { margin: 16px 0 0; line-height: 1.5; }
 .settings-warning { color: var(--terracotta); font-size: 12px; }
-.research-activity, .revenue-qualification { color: var(--ink-soft); font-size: 12px; }
+.research-activity { color: var(--ink-soft); font-size: 12px; }
 .research-stage .research-activity { width: min(365px, 100%); margin: 10px auto 0; text-align: left; }
-.research-activity summary, .revenue-qualification summary { cursor: pointer; padding: 6px 0; }
+.research-activity summary { cursor: pointer; padding: 6px 0; }
 .research-activity ul { width: min(355px, 100%); display: grid; gap: 6px; padding: 6px 0; }
 .research-activity li { display: grid; grid-template-columns: 7px 1fr auto; align-items: center; gap: 8px; }
 .research-activity small { font-size: 10px; }
@@ -127,9 +127,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .activity-dot.completed { color: #568061; opacity: 1; }
 .activity-dot.failed { color: var(--terracotta); opacity: 1; }
 @keyframes activity-pulse { to { opacity: .38; } }
-.revenue-qualification summary span { margin-left: 7px; color: var(--ink); }
-.revenue-qualification p, .revenue-qualification blockquote { margin: 7px 0; }
-.revenue-qualification a { display: inline-flex; align-items: center; gap: 4px; text-decoration: underline; }
 .activity-note { color: var(--ink-soft); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .activity-dot.processing { animation: none; } }
 .integration-row small { display: block; color: var(--ink-soft); font-size: 10px; line-height: 1.4; }
@@ -326,7 +323,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .writing-actions button { min-height: 40px; font-size: 12px; }
 .writing-actions button:not(.primary-action) { border-color: transparent; }
 .writing-header { font-size: 11px; }
-.evidence-address { overflow-wrap: anywhere; }
 .site-footer { justify-content: center; }
 .site-footer span:first-child { display: inline; }
 @media (max-width: 720px) {
@@ -342,3 +338,41 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .error-page a { text-decoration: underline; text-underline-offset: 4px; }
 .settings-content form { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
 .settings-content form input { max-width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: .4rem; }
+
+.company-research {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 4px 16px rgba(61, 49, 38, .05);
+  min-width: 0;
+}
+.company-research h2 { padding: 16px 18px 13px; font-size: 14px; font-weight: 650; }
+.research-finding { border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-soft); }
+.research-finding summary {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 18px;
+  min-height: 52px;
+  list-style: none;
+  cursor: pointer;
+}
+.research-finding summary::-webkit-details-marker { display: none; }
+.research-finding summary:hover { background: var(--line-soft); }
+.research-finding summary:focus-visible { outline-offset: -3px; }
+.research-finding summary small { display: block; font-size: 12px; margin-top: 2px; }
+.research-finding strong { color: var(--ink); font-weight: 600; }
+.finding-icon { color: var(--terracotta); }
+.finding-chevron { transition: transform .18s ease; }
+.research-finding[open] .finding-chevron { transform: rotate(180deg); }
+.finding-body { display: grid; gap: 8px; padding: 4px 18px 18px; line-height: 1.55; overflow-wrap: anywhere; }
+.finding-fact { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; align-items: start; }
+.finding-fact svg { margin-top: 3px; }
+.finding-amount { font-size: 20px; font-variant-numeric: tabular-nums; }
+.finding-sources { display: grid; gap: 8px; margin: 4px 0 8px; }
+.finding-sources h3 { font-size: 12px; font-weight: 600; }
+.finding-sources figure { border-left: 2px solid var(--line); padding-left: 10px; }
+.finding-body a { color: var(--terracotta); text-decoration: underline; text-underline-offset: 3px; }
+.finding-body a svg { display: inline; vertical-align: -1px; }
+@media (prefers-reduced-motion: reduce) { .finding-chevron { transition: none; } }

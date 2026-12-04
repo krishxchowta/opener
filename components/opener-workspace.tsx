@@ -3,9 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import {
-  ArrowRight, ArrowUp, Check, ChevronDown, CircleStop, Clipboard, ExternalLink,
+  ArrowRight, ArrowUp, ChartNoAxesColumnIncreasing, Check, ChevronDown, CircleStop, Clipboard, ExternalLink,
   Globe2, LoaderCircle, Mail, PencilLine, Plus, RefreshCw, Search, Send,
-  Sparkles, X,
+  Sparkles, UserRound, X,
 } from "lucide-react"
 import * as ModelMenu from "@radix-ui/react-dropdown-menu"
 import * as Dialog from "@radix-ui/react-dialog"
@@ -379,8 +379,11 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
                   <p className="chat-pending" role="status"><LoaderCircle size={15} className="spin" /> Working on your follow-up</p>
                 </>}
                 <div ref={feedEnd} />
-                <ContactEvidence contact={contact} pending={contactPending} />
-                {revenue && <RevenueQualification result={revenue} />}
+                {(contact || contactPending || revenue) && <section className="company-research" aria-label="Company research">
+                  <h2>Company research</h2>
+                  <ContactEvidence contact={contact} pending={contactPending} />
+                  {revenue && <RevenueQualification result={revenue} />}
+                </section>}
                 {(contactPending || Object.values(activity).some(item => ["processing", "partial", "failed"].includes(item?.state ?? ""))) && <ResearchActivity activity={activity} supplementary />}
                 {Object.values(activity).some(item => item?.message && item.state !== "processing") && <p className="activity-note" role="status">{Object.values(activity).find(item => item?.message && item.state !== "processing")?.message}</p>}
               </div>
@@ -535,19 +538,54 @@ function ContactEvidence({ contact, pending }: { contact: ContactDiscovery | nul
     : Date.parse(mailbox.expiresAt) <= Date.now() ? "Earlier mailbox check"
     : mailbox.status === "valid" ? "Mailbox check passed" : mailbox.status === "catch_all" ? "Catch-all domain"
     : mailbox.status === "invalid" ? "Mailbox check failed" : "Mailbox check inconclusive"
-  return <details className="revenue-qualification contact-evidence">
-    <summary>Founder &amp; contact <span>{founder ? founder.name : pending ? "Checking public evidence" : "Founder unconfirmed"}</span></summary>
-    <div>
-      <p>{founder ? `${founder.name} · ${founder.role ?? "Founder"} · ${founder.classification === "confirmed" || founder.confidence === "official" ? "Primary source" : "Corroborated"}` : "No founder could be reliably identified."}
-        {contact?.freshness === "cached" ? " · Reused" : contact?.freshness === "stale" ? " · Earlier evidence" : ""}</p>
-      {recipient ? <p className="evidence-address">{recipient.email} · {association} · {deliverability}</p> : <p>No professional address confirmed.</p>}
-      {[...new Map([...(founder?.sources ?? []), ...(recipient?.sources ?? [])].map(source => [`${source.url}:${source.quote}`, source])).values()].slice(0, 5).map(source =>
-        <div key={`${source.url}:${source.quote}`}>
-          <blockquote>“{source.quote}”</blockquote>
-          <a href={source.url} target="_blank" rel="noreferrer">{source.title} <ExternalLink size={12} aria-hidden="true" /></a>
-        </div>)}
+  return <details className="research-finding">
+    <summary>
+      <UserRound className="finding-icon" size={18} aria-hidden="true" />
+      <span><strong>Founder &amp; contact</strong><small>{founder?.name ?? (pending ? "Checking public evidence" : "Founder unconfirmed")}</small></span>
+      <ChevronDown className="finding-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <div className="finding-body">
+      <div className="finding-fact">
+        <UserRound size={16} aria-hidden="true" />
+        <div>
+          <strong>{founder?.name ?? (pending ? "Checking founder evidence" : "Founder unconfirmed")}</strong>
+          {founder && <p>{founder.role ?? "Founder"} · {founder.classification === "confirmed" || founder.confidence === "official" ? "Primary source" : "Corroborated"}</p>}
+          {contact?.freshness === "cached" && <p>Reused evidence</p>}
+          {contact?.freshness === "stale" && <p>Earlier evidence</p>}
+        </div>
+      </div>
+      <EvidenceList title="Founder sources" sources={founder?.sources ?? []} />
+      <div className="finding-fact">
+        <Mail size={16} aria-hidden="true" />
+        <div>
+          <strong>{recipient?.email ?? (pending ? "Checking contact information" : "No professional address confirmed")}</strong>
+          {recipient && <><p>{association}</p><p>{deliverability}</p></>}
+        </div>
+      </div>
+      <EvidenceList title="Contact sources" sources={recipient?.sources ?? []} />
     </div>
   </details>
+}
+
+function EvidenceList({ title, sources }: { title: string; sources: { url: string; title: string; quote: string }[] }) {
+  const distinct = [...new Map(sources.map(source => [JSON.stringify([source.url, source.quote]), source])).values()]
+  if (!distinct.length) return null
+  return <div className="finding-sources">
+    <h3>{title}</h3>
+    {distinct.map(source => (
+      <figure key={JSON.stringify([source.url, source.quote])}>
+        {source.quote && <blockquote>“{plainEvidence(source.quote)}”</blockquote>}
+        <figcaption><a href={source.url} target="_blank" rel="noreferrer">{source.title} <ExternalLink size={12} aria-hidden="true" /></a></figcaption>
+      </figure>
+    ))}
+  </div>
+}
+
+function plainEvidence(quote: string) {
+  return quote
+    .replace(/\[\\?\[\d+\\?\]\]\(https?:\/\/[^\s]+\)/g, "")
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/g, "$1")
+    .trim()
 }
 
 function RevenueQualification({ result }: { result: RevenueResult }) {
@@ -565,13 +603,19 @@ function RevenueQualification({ result }: { result: RevenueResult }) {
     proof.periodEnd ? `Period ending ${proof.periodEnd}` : proof.reportedAt ? `Reporting reference ${proof.reportedAt}` :
     proof.observedAt ? `Dashboard observed ${proof.observedAt}` : "Reporting period date unavailable")
   const historical = proof?.evidenceFreshness === "historical"
-  return <details className="revenue-qualification">
-    <summary>Revenue qualification <span>{labels[result.qualification]}{context && ` · ${context}`}</span></summary>
-    <div>
+  return <details className="research-finding">
+    <summary>
+      <ChartNoAxesColumnIncreasing className="finding-icon" size={18} aria-hidden="true" />
+      <span><strong>Revenue qualification</strong><small>{labels[result.qualification]}</small></span>
+      <ChevronDown className="finding-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <div className="finding-body">
+      {context && <p>{context}</p>}
       {proof ? <>
-        <p>{format(proof.amount, proof.currency)}
+        <p><strong className="finding-amount">{format(proof.amount, proof.currency)}
           {proof.rangeHigh !== undefined && ` to ${format(proof.rangeHigh, proof.currency)}`}
-          {` · ${proof.measurement ? metrics[proof.measurement] : `${proof.period === "annual" ? "Annual" : "Monthly"} ${proof.metric} revenue`} · ${proof.classification ?? proof.basis}`}</p>
+          </strong></p>
+        <p>{`${proof.measurement ? metrics[proof.measurement] : `${proof.period === "annual" ? "Annual" : "Monthly"} ${proof.metric} revenue`} · ${proof.classification ?? proof.basis}`}</p>
         {proof.monthlyUsd !== null && (proof.period === "annual" || proof.currency !== "USD") &&
           <p>{format(proof.monthlyUsd, "USD")}{proof.monthlyUsdHigh != null && ` to ${format(proof.monthlyUsdHigh, "USD")}`}
             {proof.measurement === "annual-total" ? " average monthly revenue" : proof.measurement === "arr" ? " monthly recurring equivalent" : " monthly USD equivalent"}</p>}
@@ -579,8 +623,7 @@ function RevenueQualification({ result }: { result: RevenueResult }) {
           {historical && " · Historical"}</p>
         {result.historicalQualification && <p>Historical comparison · {labels[result.historicalQualification]}</p>}
         {proof.classification === "payment-provider-backed" && proof.method && <p>{proof.method}</p>}
-        <blockquote>“{proof.quote}”</blockquote>
-        <a href={proof.url} target="_blank" rel="noreferrer">{proof.title} <ExternalLink size={12} aria-hidden="true" /></a>
+        <EvidenceList title="Revenue source" sources={[proof]} />
       </> : <p>No reliable public revenue figure was found for this company.</p>}
       {result.uncertainty === "estimate-overlaps" && <p>An estimate overlaps the target range. Current qualification is uncertain.</p>}
       {result.uncertainty === "conflicting-observations" && <p>Sources report materially different figures for the same metric and period.</p>}
