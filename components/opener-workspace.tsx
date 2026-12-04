@@ -350,14 +350,14 @@ export default function OpenerWorkspace({ publicDemo = false }: { publicDemo?: b
             )}
             {phase === "result" && result && (
               <div className="chat-thread">
-                <div className="chat-user"><p className="submitted-company-link">{url}</p></div>
+                <div className="chat-user"><p><span className="reference-chip submitted-company-link">{url}</span></p></div>
                 {messages.map(message => {
-                  if (message.kind === "request") return <div className="chat-user" key={message.id}><p>{message.text}</p></div>
-                  if (message.kind === "explanation") return <p className="chat-explanation glass-panel" key={message.id}>{message.text}</p>
+                  if (message.kind === "request") return <div className="chat-user" key={message.id}><p><HighlightedReferences text={message.text} company={result.research.companyName} /></p></div>
+                  if (message.kind === "explanation") return <p className="chat-explanation glass-panel" key={message.id}><HighlightedReferences text={message.text} company={result.research.companyName} /></p>
                   if (message.id !== latestOpenerId) return (
                     <div className="chat-prior glass-panel" key={message.id}>
                       <p className="chat-prior-label">Earlier opener</p>
-                      {message.lines.map((line, index) => <p className="chat-prior-line" key={index}>{line}</p>)}
+                      {message.lines.map((line, index) => <p className="chat-prior-line" key={index}><HighlightedReferences text={line} company={result.research.companyName} /></p>)}
                     </div>
                   )
                   return (
@@ -464,37 +464,43 @@ function Composer(props: {
     <div className="composer-wrap">
       <div className="composer-focus-ring" />
       <div className="composer">
-        {!isContext && pasteCount > 0 && website && <div key={pasteCount} className="composer-link-wipe" aria-hidden="true" />}
         <div className="composer-leading" aria-hidden="true">{isContext ? <Sparkles size={18} /> : <Globe2 size={18} />}</div>
-        <textarea
-          rows={2}
-          maxLength={isContext ? 1000 : 2048}
-          value={value}
-          inputMode={isContext ? "text" : "url"}
-          spellCheck={isContext}
-          autoCapitalize={isContext ? "sentences" : "none"}
-          className={website?.url ? "company-url-input" : invalid ? "company-url-invalid" : undefined}
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? feedbackId : undefined}
-          onChange={event => setValue(event.target.value)}
-          onPaste={event => {
-            if (isContext || props.busy) return
-            const pasted = event.clipboardData.getData("text/plain").trim()
-            if (!pasted) return
-            event.preventDefault()
-            setValue(pasted.slice(0, 2048))
-            setPasteCount(count => count + 1)
-          }}
-          onKeyDown={event => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              if (!props.busy && !invalid) props.onSubmit()
-            }
-          }}
-          placeholder={isContext ? "Refine this opener…" : "e.g. company.com"}
-          readOnly={props.phase === "researching"}
-          aria-label={isContext ? "Refine this opener" : "Company website URL"}
-        />
+        <div className={website?.url ? "company-url-slot" : undefined}>
+          <div className={website?.url ? "company-url-chip" : undefined}>
+            {website?.url && <span className="company-url-width" aria-hidden="true">{value}</span>}
+            {website?.url && pasteCount > 0 && <span key={pasteCount} className="composer-link-wipe" aria-hidden="true" />}
+            <textarea
+              rows={website?.url ? 1 : 2}
+              wrap={website?.url ? "off" : "soft"}
+              maxLength={isContext ? 1000 : 2048}
+              value={value}
+              inputMode={isContext ? "text" : "url"}
+              spellCheck={isContext}
+              autoCapitalize={isContext ? "sentences" : "none"}
+              className={website?.url ? "company-url-input" : invalid ? "company-url-invalid" : undefined}
+              aria-invalid={invalid || undefined}
+              aria-describedby={invalid ? feedbackId : undefined}
+              onChange={event => setValue(event.target.value)}
+              onPaste={event => {
+                if (isContext || props.busy) return
+                const pasted = event.clipboardData.getData("text/plain").trim()
+                if (!pasted) return
+                event.preventDefault()
+                setValue(pasted.slice(0, 2048))
+                setPasteCount(count => count + 1)
+              }}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  if (!props.busy && !invalid) props.onSubmit()
+                }
+              }}
+              placeholder={isContext ? "Refine this opener…" : "e.g. company.com"}
+              readOnly={props.phase === "researching"}
+              aria-label={isContext ? "Refine this opener" : "Company website URL"}
+            />
+          </div>
+        </div>
         <div className="composer-toolbar">
           {props.integrationsControl}
           <ModelPicker publicDemo={props.publicDemo} onOpen={props.onModelsOpen} choices={props.models} value={props.modelChoice} onChange={props.setModelChoice} configured={props.cloudConfigured} disabled={props.busy} />
@@ -513,6 +519,21 @@ function Composer(props: {
       {invalid && <p className="company-url-feedback" id={feedbackId} aria-live="polite">{website?.error}</p>}
     </div>
   )
+}
+
+function HighlightedReferences({ text, company }: { text: string; company: string }) {
+  const escaped = company.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const web = String.raw`(?:https?:\/\/[^\s<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:\/[^\s<>]*)?)`
+  const pattern = new RegExp(escaped ? `${web}|(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])` : web, "giu")
+  const parts = []
+  let cursor = 0
+  for (const match of text.matchAll(pattern)) {
+    const value = match[0].replace(/[),.!?:;]+$/, "")
+    if (!value) continue
+    parts.push(text.slice(cursor, match.index), <span className="reference-chip" key={match.index}>{value}</span>)
+    cursor = match.index + value.length
+  }
+  return <>{parts}{text.slice(cursor)}</>
 }
 
 const integrationLogoFiles = {
@@ -743,7 +764,7 @@ function ResultView(props: {
   const firstLine = useRef<HTMLTextAreaElement>(null)
   return (
     <div className="result-stage">
-      <div className="result-intro"><h2>{research.companyName}</h2></div>
+      <div className="result-intro"><h2><span className="reference-chip">{research.companyName}</span></h2></div>
 
       <div className="writing-surface">
         <div className="writing-header">
@@ -752,7 +773,7 @@ function ResultView(props: {
         <div className="opener-lines">
           {props.lines.map((line, index) => (
             <div className="opener-line" key={index}>
-              <span aria-hidden="true">{line}{" "}</span>
+              <span aria-hidden="true"><HighlightedReferences text={line} company={research.companyName} />{" "}</span>
               <textarea ref={index === 0 ? firstLine : undefined} value={line} onChange={event => props.onLineChange(index, event.target.value)} rows={1} readOnly={props.refining} aria-label={`Opener line ${index + 1}`} />
             </div>
           ))}

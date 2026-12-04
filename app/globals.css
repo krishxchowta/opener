@@ -377,14 +377,60 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .finding-body a svg { display: inline; vertical-align: -1px; }
 @media (prefers-reduced-motion: reduce) { .finding-chevron { transition: none; } }
 
-.composer textarea.company-url-input, .chat-user .submitted-company-link { color: var(--terracotta); }
+.reference-chip {
+  color: var(--terracotta);
+  background: rgba(163, 76, 45, .08);
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px rgba(163, 76, 45, .08);
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.chat-user .submitted-company-link, .result-intro .reference-chip { padding: .05em .28em; }
+.result-intro h2 { font-size: clamp(32px, 5vw, 46px); }
+.opener-line:not(:focus-within) > span { visibility: visible; pointer-events: none; }
+.opener-line:not(:focus-within) > textarea { color: transparent; }
+@media (forced-colors: active) {
+  .opener-line:not(:focus-within) > span { visibility: hidden; }
+  .opener-line:not(:focus-within) > textarea { color: CanvasText; }
+}
+.company-url-slot { min-height: 49px; }
+.company-url-chip {
+  position: relative;
+  display: inline-grid;
+  max-width: 100%;
+  min-width: 3rem;
+  overflow: hidden;
+  vertical-align: top;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(163, 76, 45, .07);
+}
+.company-url-chip:focus-within { border-color: var(--terracotta-soft); }
+.company-url-chip .company-url-width, .composer .company-url-chip textarea.company-url-input {
+  grid-area: 1 / 1;
+  padding: 4px 9px;
+  font-size: 15px;
+  line-height: 24px;
+  white-space: pre;
+  min-width: 0;
+}
+.company-url-width { visibility: hidden; user-select: none; }
+.composer .company-url-chip textarea.company-url-input {
+  position: relative;
+  color: var(--terracotta);
+  display: block;
+  min-height: 0;
+  height: 32px;
+  width: 100%;
+  overflow: hidden;
+}
 .composer textarea.company-url-invalid, .company-url-feedback { color: #8c3f26; }
 .company-url-feedback { margin: 6px 14px 0; font-size: 12px; line-height: 1.4; text-align: left; }
 .composer-link-wipe {
   position: absolute;
-  inset: 9px 10px auto;
-  height: 50px;
-  border-radius: 14px;
+  inset: 0;
+  border-radius: inherit;
   pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(163, 76, 45, .10), transparent);
   animation: company-url-wipe .52s var(--ease-out) both;
