@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cleanText, rankLinks } from "../lib/extraction"
+import { cleanText, parseHtml, rankLinks } from "../lib/extraction"
 
 describe("bounded page discovery", () => {
   it("prioritises high-signal same-domain pages", () => {
@@ -18,4 +18,12 @@ describe("bounded page discovery", () => {
   it("cleans whitespace without rewriting evidence", () => {
     expect(cleanText("Price\u00a0is   ₹999\n\n\nper month")).toBe("Price is ₹999\n\nper month")
   })
+})
+
+it("retains an official author biography outside the main article text", () => {
+  const url = new URL("https://www.bannerbear.com/blog/sample")
+  const page = parseHtml(`<main><p>Notes on generating images from a template.</p></main>
+    <div><em>About the author</em><strong><span>Jon Yongfook</span><a>@yongfook</a></strong>
+    <p>Jon is the founder of Bannerbear. He writes about automation.</p></div>`, url)
+  expect(page.content).toContain("About the author: Jon Yongfook | Jon is the founder of Bannerbear.")
 })

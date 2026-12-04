@@ -41,6 +41,24 @@ function leadershipEvidence($: cheerio.CheerioAPI) {
     /\p{Lu}[\p{L}'’.-]+\s+\p{Lu}[\p{L}'’.-]+(?:\s+(?:CEO|CTO|CPO|COO)\s*&)?\s+[,—–]*\s*(?:co[- ]?founder|founder)\b/iu.test(block))
 }
 
+function authorEvidence($: cheerio.CheerioAPI) {
+  return $("em, h2, h3, h4, strong").filter((_, el) => /^about the author$/i.test(cleanText($(el).text())))
+    .toArray().slice(0, 4).flatMap(el => {
+      const box = $(el).parent()
+      const name = cleanText(box.find("strong span, [itemprop='name']").first().text() || box.find("strong").first().text())
+      const bio = cleanText(box.find("p").first().text()).match(/^.{8,240}?[.!?](?=\s|$)/)?.[0]
+      return name && name.length <= 80 && bio ? [`About the author: ${name} | ${bio}`] : []
+    })
+}
+
+export function officialResearchLinkScore(path: string) {
+  if (/^\/(?:about(?:-us)?|team|company|our-story|leadership|founders?)(?:\/[\w-]+)?\/?$/i.test(path)) return 4
+  if (/^\/(?:blog\/)?[^/]*(?:founder|our-story|journey|bootstrapp|company-announcement)[^/]*\/?$/i.test(path)) return 3
+  if (/^\/(?:blog|news|authors?|press|contact(?:-us)?|impressum)\/?$/i.test(path)) return 2
+  if (/^\/(?:blog|news|authors?)\/[\w-]+\/?$/i.test(path)) return 1
+  return 0
+}
+
 function financialEvidence($: cheerio.CheerioAPI) {
   return nearbyEvidence($, /\b(?:ARR|MRR|monthly(?: recurring)? revenue|annual(?: recurring)? revenue|30[- ]day revenue|revenue (?:in |over )?(?:the )?last 30 days)\b/i, block =>
     (block.match(/[$€£₹]\s*\d/g) ?? []).length === 1)
@@ -103,9 +121,9 @@ async function fetchWithSafeRedirects(initial: URL, signal: AbortSignal, stayOnC
 }
 
 export async function readOfficialContactPage(url: URL, signal: AbortSignal) {
-  const key = canonicalUrl(url)
+  const key = `official-contact-v2:${canonicalUrl(url)}`
   const cached = await pageCache.getEntry(key)
-  if (cached && new URL(cached.value.url).origin === url.origin) return { ...cached.value, retrievedAt: cached.storedAt }
+  if (cached && new URL(cached.value.url).origin === url.origin) return { ...cached.value, retrievedAt: cached.storedAt, cacheHit: true }
   const { html, finalUrl } = await fetchWithSafeRedirects(url, AbortSignal.any([signal, AbortSignal.timeout(4500)]), true)
   const $ = cheerio.load(html)
   const title = cleanText($("title").first().text()) || finalUrl.hostname
@@ -125,10 +143,11 @@ export async function readOfficialContactPage(url: URL, signal: AbortSignal) {
     if (block.length > 280 || !/(?:@|\bfounder\b)/i.test(block)) return []
     return [block]
   })
-  const page = { ...parseHtml(html, finalUrl), title, content: [...new Set([...mailLinks, ...leadershipEvidence($), ...contactBlocks, ...body])].join("\n").slice(0, MAX_CONTENT_CHARS) }
+  const parsed = parseHtml(html, finalUrl)
+  const page = { ...parsed, title, content: [...new Set([...mailLinks, ...authorEvidence($), ...leadershipEvidence($), ...contactBlocks, ...parsed.content.split("\n"), ...body])].join("\n").slice(0, MAX_CONTENT_CHARS) }
   if (new URL(page.url).origin !== url.origin) throw new Error("Contact page left the company site.")
   if (page.content.length >= 120) await pageCache.set(key, page)
-  return { ...page, retrievedAt: new Date().toISOString() }
+  return { ...page, retrievedAt: new Date().toISOString(), cacheHit: false }
 }
 
 // Read only a known public profile, never a guessed slug or a login page.
@@ -232,7 +251,7 @@ function parseHtml(html: string, pageUrl: URL): RawPage {
   const blocks = root.find("h1,h2,h3,p,li,dt,dd,blockquote,th,td").map((_, element) => cleanText($(element).text())).get()
   const deduped: string[] = []
   const seen = new Set<string>()
-  for (const block of [metaDescription, ...structured, ...leadership, ...financial, ...mail, ...blocks]) {
+  for (const block of [metaDescription, ...structured, ...authorEvidence($), ...leadership, ...financial, ...mail, ...blocks]) {
     if (block.length < 18) continue
     const fingerprint = block.toLowerCase().replace(/\W/g, "").slice(0, 180)
     if (seen.has(fingerprint)) continue
@@ -375,6 +394,7 @@ export async function researchWebsite(input: string, signal: AbortSignal, onSour
   let extractionCost = 0
   let failedPages = 0
   const contentSeen = new Set<string>()
+  const retrievedLinks = new Set(discovery.links)
 
   function add({ raw, cacheHit, stale, retrievedAt }: typeof homePage) {
     if (!cacheHit) extractionCost += raw.extractionCost || 0
@@ -382,6 +402,7 @@ export async function researchWebsite(input: string, signal: AbortSignal, onSour
     const fingerprint = contentHash(raw.content.replace(/\W/g, "").toLowerCase().slice(0, 5000))
     if (contentSeen.has(fingerprint)) return
     contentSeen.add(fingerprint)
+    raw.links.forEach(link => retrievedLinks.add(link))
     const page: SourcePage = { ...toSource(raw, pages.length + 1, cacheHit, discovery.favicon), retrievedAt,
       freshness: stale ? "stale" : cacheHit ? "cached" : "fresh" }
     pages.push(page)
@@ -398,10 +419,10 @@ export async function researchWebsite(input: string, signal: AbortSignal, onSour
     }
   }
   if (!pages.length) throw new Error("We could not retrieve enough reliable information from this website.")
-  const contactLinks = discovery.links.flatMap(href => {
+  const contactLinks = [...retrievedLinks].flatMap(href => {
     try {
       const url = new URL(href)
-      return url.origin === homepage.origin && /^\/(?:contact(?:-us)?|about(?:-us)?|team|company|press|impressum|founders?)(?:\/[\w-]+)?\/?$/i.test(url.pathname)
+      return url.origin === homepage.origin && officialResearchLinkScore(url.pathname) > 0
         ? [canonicalUrl(url)] : []
     } catch { return [] }
   })
@@ -437,4 +458,4 @@ export function isRevenuePdf(url: URL) {
   return /\.pdf$/i.test(url.pathname) && /annual[-_ ]?report|financial|revenue|earnings|investor[-_ ]?report/i.test(url.pathname)
 }
 
-export { rankLinks, cleanText }
+export { rankLinks, cleanText, parseHtml }

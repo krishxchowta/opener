@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { discoverRecipient } from "../lib/contact-discovery"
 import { analyzeFounderEvidence, deterministicFounderClaims, type EvidencePage } from "../lib/contact-evidence"
-import { extractYcContactProfile, readYcContactProfile } from "../lib/extraction"
+import { extractYcContactProfile, readOfficialContactPage, readYcContactProfile } from "../lib/extraction"
 import { preserveContactEvidence } from "../lib/evidence-preservation"
 import { readCompanyContact } from "../lib/research-store"
 import { routeFounderSources } from "../lib/research-sources"
@@ -58,18 +58,19 @@ beforeEach(() => {
   vi.stubEnv("HUNTER_API_KEY", "")
   vi.stubGlobal("fetch", fetch)
   fetch.mockReset()
+  vi.mocked(readOfficialContactPage).mockReset().mockRejectedValue(new Error("No page"))
   vi.mocked(readCompanyContact).mockReset().mockResolvedValue(undefined)
   vi.mocked(readYcContactProfile).mockReset()
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-async function run(domain: string, content: string, policy: ContactPolicy = "standard", links: string[] = [], budget?: number) {
+async function run(domain: string, content: string, policy: ContactPolicy = "standard", links: string[] = [], budget?: number, company = "Acme") {
   const workflow = await usageLedger().start("research", true)
   const activity = vi.fn()
   const evidence = vi.fn()
   try {
     const result = await withUsage(workflow, "founder", () => withContactBudget(budget, () => discoverRecipient({
-      homepage: `https://${domain}`, company: "Acme", contactLinks: [], pages: [site(domain, content, links)],
+      homepage: `https://${domain}`, company, contactLinks: [], pages: [site(domain, content, links)],
       signal: new AbortController().signal, provider: "aicredits", policy, onStage: activity, onEvidence: evidence,
     })))
     return { result, activity, evidence }
@@ -140,6 +141,7 @@ it("uses a linked YC profile once, reuses its email and revenue evidence, and st
 })
 
 it("rejects an accelerator entry with the wrong company name or website", async () => {
+  fetch.mockImplementation(async () => Response.json({ success: true, data: { web: [] } }))
   for (const [domain, website, name] of [
     ["p3-similar.example.test", "unrelated.example.test", "Acme"],
     ["p3-name.example.test", "p3-name.example.test", "Acme Labs"],
@@ -150,7 +152,7 @@ it("rejects an accelerator entry with the wrong company name or website", async 
     expect(result.founder).toBeNull()
     expect(result.founderResearch?.affiliations).toEqual([])
   }
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetch).toHaveBeenCalledTimes(2)
 })
 
 it("requires credible independent support and preserves verifiable contradictions", () => {
@@ -174,13 +176,11 @@ it("uses stored founder evidence across policies and limits budgeted YC searches
   const page = extractYcContactProfile(sample(domain), new URL(yc))!
   vi.mocked(readYcContactProfile).mockResolvedValue({ page, cached: false, retrievedAt: stamp })
   fetch.mockImplementation(async () => Response.json({ success: true, creditsUsed: 2, data: { web: [{ url: yc }] } }))
-  const standard = await run(domain, "The company is backed by Y Combinator", "standard")
-  expect(standard.result.founder).toBeNull()
-  expect(fetch).not.toHaveBeenCalled()
-  const blocked = await run(domain, "The company is backed by Y Combinator", "enhanced", [], 0.1)
+  const blocked = await run(domain, "The company is backed by Y Combinator", "standard", [], 0.1)
   expect(blocked.result.founder).toBeNull()
+  expect(blocked.activity).toHaveBeenCalledWith("founder", "skipped", expect.stringMatching(/budget/i))
   expect(fetch).not.toHaveBeenCalled()
-  const funded = await run(domain, "The company is backed by Y Combinator", "enhanced")
+  const funded = await run(domain, "The company is backed by Y Combinator", "standard")
   expect(funded.result.founder?.name).toBe("Maya Patel")
   expect(fetch).toHaveBeenCalledTimes(1)
   const body = JSON.parse(fetch.mock.calls[0][1].body)
@@ -194,7 +194,7 @@ it("uses stored founder evidence across policies and limits budgeted YC searches
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-it("reports an inaccessible source without a billable retry under Standard", async () => {
+it("reports an inaccessible source and bounds the founder fallback to one search under Standard", async () => {
   vi.mocked(readYcContactProfile).mockImplementation(async (_url, _signal, onDispatch) => {
     onDispatch?.()
     throw new Error("403")
@@ -203,7 +203,7 @@ it("reports an inaccessible source without a billable retry under Standard", asy
   expect(result.founder).toBeNull()
   expect(activity.mock.calls.some(([stage, state]) => stage === "founder" && state === "failed")).toBe(true)
   expect(result.founderResearch?.decisions[0]).toMatchObject({ source: "yc", external: true, outcome: "failed" })
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
 
 it("retains a stale confirmed founder after a failed refresh and never extends the evidence timestamp", async () => {
@@ -221,7 +221,7 @@ it("retains a stale confirmed founder after a failed refresh and never extends t
   expect(preserveContactEvidence(previous, failed.result)).toMatchObject({
     founder: previous.founder, freshness: "stale", retrievedAt: old,
   })
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
 
 it("retains the original founder proof when an official departure rules out outreach", async () => {
@@ -256,4 +256,42 @@ it("permits an explicit first-party former company name only when the profile li
   const { result } = await run(domain, "Acme was previously known as Former Name.", "standard", [yc])
   expect(result.founder?.name).toBe("Maya Patel")
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it("recovers Bannerbear from an old unresolved contact cache using its linked founder story", async () => {
+  const domain = "www.bannerbear.com"
+  const story = `https://${domain}/journey-to-10k-mrr`
+  vi.mocked(readCompanyContact).mockResolvedValue({ founder: null, recipient: null, retrievedAt: stamp })
+  const quote = "I'm Jon Yongfook the founder of Bannerbear."
+  vi.mocked(readOfficialContactPage).mockResolvedValueOnce({
+    url: story, title: "Journey to $10K MRR", content: quote, links: [], retrievedAt: stamp,
+    provider: "direct", extractionCost: 0, cacheHit: false,
+  })
+  const found = await run(domain, "Image and video generation API.", "standard", [story], 2, "Bannerbear")
+  expect(found.result.founder).toMatchObject({ name: "Jon Yongfook", classification: "confirmed", sources: [{ url: story, quote }] })
+  expect(found.result.recipient).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it("resolves a current author bio on an older article without treating ordinary authors as founders", () => {
+  const pages: EvidencePage[] = [{
+    url: "https://www.bannerbear.com/blog/sample", official: true, title: "Product update", publishedAt: "2019-09-01",
+    content: "About the author: Jon Yongfook | Jon is the founder of Bannerbear.\nAbout the author: Nadia Green | Nadia writes about Bannerbear.",
+  }]
+  const result = analyzeFounderEvidence(pages, deterministicFounderClaims(pages), "Bannerbear", "bannerbear.com")
+  expect(result.ranked.map(person => person.name)).toEqual(["Jon Yongfook"])
+})
+
+it("corroborates credible interviews with company anchors under Standard and avoids a paid email query", async () => {
+  const domain = "p3-interview.example.test"
+  fetch.mockImplementationOnce(async () => Response.json({ success: true, creditsUsed: 4, data: { web: [
+    { url: "https://techcrunch.com/acme-founder", title: "Acme founder", metadata: { publishedTime: stamp },
+      markdown: `Maya Patel is the founder of Acme. The software lives at https://${domain}/.` },
+    { url: "https://reuters.com/acme-profile", title: "Acme interview", metadata: { publishedTime: stamp },
+      markdown: `Maya Patel, founder of Acme, discussed the product at https://${domain}/.` },
+  ] } }))
+  const { result } = await run(domain, "Acme has billing software.", "standard", [], 2)
+  expect(result.founder).toMatchObject({ name: "Maya Patel", classification: "corroborated" })
+  expect(result.recipient).toBeNull()
+  expect(fetch).toHaveBeenCalledTimes(1)
 })

@@ -51,11 +51,19 @@ export function companyKey(value: string) {
   return fold(value).replace(/\s+(?:inc|incorporated|ltd|limited|llc|corp|pvt ltd)$/, "")
 }
 
+const firstPersonFounder = new RegExp(`^(?:I['’]m|I am) (?<name>${namePattern}?) (?:the |a )?(?:co[ -]?)?founder of `, "u")
+const currentAuthor = new RegExp(`^About the author: (?<name>${namePattern}) \\| (?<first>${namePart}) is (?:the |a )?(?:co[ -]?)?founder of `, "u")
+
+function explicitAuthorName(quote: string) {
+  const match = currentAuthor.exec(quote)?.groups
+  return match && match.name.split(/ +/)[0] === match.first ? match.name : undefined
+}
+
 export function deterministicFounderClaims(pages: EvidencePage[]): FounderClaim[] {
   return pages.flatMap((page, index) => page.content.split("\n").flatMap(line => {
     const quote = plain(line)
     if (quote.length < 12 || quote.length > 340) return []
-    const direct = nameBefore.exec(quote)?.[1] || foundedByName.exec(quote)?.[1] || departureName.exec(quote)?.[1]
+    const direct = (page.official && (firstPersonFounder.exec(quote)?.groups?.name || explicitAuthorName(quote))) || nameBefore.exec(quote)?.[1] || foundedByName.exec(quote)?.[1] || departureName.exec(quote)?.[1]
     if (direct) return [{ name: direct, page: index, quote }]
     const names = nameAfter.exec(quote)?.[1].split(/(?:,?\s+and\s+|,\s+|\s+&\s+)/i) ?? []
     return names.map(value => new RegExp(`^(${namePattern})\\b`, "u").exec(value)?.[1])
@@ -99,7 +107,9 @@ export function analyzeFounderEvidence(pages: EvidencePage[], claims: FounderCla
     if (!primary && (!contains(quote, company) && !contains(page.title, company) || !anchored && !namedEmployer)) continue
     const otherCompanyLinks = page.links?.length && !anchored
     if (otherCompanyLinks && sourceInfo?.category === "accelerator") continue
-    const founderLinked = founderRole.test(quote) && (foundedByName.test(quote) || nameAfter.test(quote) ||
+    const permanentBio = primary && explicitAuthorName(quote) === name
+    const selfIdentification = primary && firstPersonFounder.exec(quote)?.groups?.name === name
+    const founderLinked = founderRole.test(quote) && (permanentBio || selfIdentification || foundedByName.test(quote) || nameAfter.test(quote) ||
       /^[\s,–—:|/-]*(?:(?:is|was|the|a|an|current|former|our|serves as) +){0,4}(?:(?:CEO|CTO)[ &/]+)?(?:co[ -]?)?founder\b/i
         .test(quote.slice(match + name.length)))
     if (page.verifiedAccelerator && !page.founderCards?.some(line => plain(line) === quote)) continue
@@ -107,8 +117,8 @@ export function analyzeFounderEvidence(pages: EvidencePage[], claims: FounderCla
     const date = Date.parse(page.publishedAt ?? "")
     const recent = Number.isFinite(date) && Date.now() - date >= 0 && Date.now() - date < 730 * 86_400_000
     const historical = /\b(?:was (?:a |the )?(?:co[ -]?)?founder|previously|before the acquisition)\b/i.test(quote)
-    const current = !historical && (!Number.isFinite(date) || recent) && role !== "former-founder" && page.freshness !== "stale" &&
-      (primary && (role === "current-founder-ceo" || /\b(?:co[ -]?)?founder\b/i.test(quote) &&
+    const current = !historical && (!Number.isFinite(date) || recent || permanentBio) && role !== "former-founder" && page.freshness !== "stale" &&
+      (primary && (permanentBio || selfIdentification || role === "current-founder-ceo" || /\b(?:co[ -]?)?founder\b/i.test(quote) &&
         (Boolean(page.verifiedAccelerator) || /\/(?:about|team|company|leadership)(?:\/|$)/i.test(new URL(page.url).pathname) || !page.publishedAt)) ||
         recent && /\b(?:is|serves|current|leads)\b/i.test(quote))
     const recognizedEditorial = sourceInfo?.reliability === "editorial" || EDITORIAL_PUBLISHERS.has(host)
